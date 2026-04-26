@@ -574,7 +574,7 @@ export default function AdminWithdrawals() {
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] text-muted-foreground">Pending Value</p>
-                <p className="text-xl sm:text-2xl font-bold text-foreground">${pendingTotal.toFixed(0)}</p>
+                <p className="text-xl sm:text-2xl font-bold text-foreground">${pendingTotal.toFixed(2)}</p>
               </div>
             </div>
             <div className={`bg-card rounded-2xl border p-3 sm:p-4 flex items-center gap-3 ${largeCount > 0 ? "border-orange-500/40 bg-orange-500/5" : "border-border"}`}>
