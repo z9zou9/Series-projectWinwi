@@ -300,6 +300,7 @@ export const couponsTable = pgTable("coupons", {
   id: serial("id").primaryKey(),
   code: varchar("code", { length: 16 }).notNull().unique(),
   amountUsd: numeric("amount_usd", { precision: 14, scale: 4 }).notNull(),
+  couponType: varchar("coupon_type", { length: 20 }).notNull().default("balance"),
   isRedeemed: boolean("is_redeemed").notNull().default(false),
   redeemedBy: varchar("redeemed_by", { length: 255 }).references(() => usersTable.id),
   redeemedAt: timestamp("redeemed_at", { withTimezone: true }),

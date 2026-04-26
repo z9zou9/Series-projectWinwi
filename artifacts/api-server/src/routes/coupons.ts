@@ -93,6 +93,11 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
     return;
   }
 
+  // The level threshold for Level 10 in USD (mirror of server/lib/userLevel.ts)
+  const LEVEL_10_XP_USD = "0.2000";
+
+  const isLevelBoost = coupon.couponType === "level_boost";
+
   await db.transaction(async (tx) => {
     const [fresh] = await tx
       .select()
@@ -109,20 +114,37 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
       .set({ isRedeemed: true, redeemedBy: userId, redeemedAt: new Date(), redeemedIp: clientIp })
       .where(eq(couponsTable.id, fresh.id));
 
-    await tx
-      .update(userProfilesTable)
-      .set({
-        balance: sql`${userProfilesTable.balance} + ${fresh.amountUsd}`,
-        totalEarned: sql`${userProfilesTable.totalEarned} + ${fresh.amountUsd}`,
-      })
-      .where(eq(userProfilesTable.userId, userId));
+    if (fresh.couponType === "level_boost") {
+      // Boost totalEarned to Level 10 threshold (never decrease it)
+      await tx
+        .update(userProfilesTable)
+        .set({
+          totalEarned: sql`GREATEST(${userProfilesTable.totalEarned}, ${LEVEL_10_XP_USD}::numeric)`,
+        })
+        .where(eq(userProfilesTable.userId, userId));
 
-    await tx.insert(notificationsTable).values({
-      userId,
-      title: "Coupon Redeemed",
-      message: `Your coupon ${rawCode} was redeemed for $${parseFloat(fresh.amountUsd).toFixed(2)}.`,
-      type: "reward",
-    });
+      await tx.insert(notificationsTable).values({
+        userId,
+        title: "👑 Level 10: Legend Unlocked!",
+        message: `You used a Level Boost coupon (${rawCode}) and have been elevated to Level 10: Legend! All rewards are now unlocked.`,
+        type: "reward",
+      });
+    } else {
+      await tx
+        .update(userProfilesTable)
+        .set({
+          balance: sql`${userProfilesTable.balance} + ${fresh.amountUsd}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${fresh.amountUsd}`,
+        })
+        .where(eq(userProfilesTable.userId, userId));
+
+      await tx.insert(notificationsTable).values({
+        userId,
+        title: "Coupon Redeemed",
+        message: `Your coupon ${rawCode} was redeemed for $${parseFloat(fresh.amountUsd).toFixed(2)}.`,
+        type: "reward",
+      });
+    }
   }).catch((err) => {
     if (err.message === "ALREADY_REDEEMED") {
       res.status(409).json({ error: "This coupon has already been used" });
@@ -136,11 +158,17 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
   if (res.headersSent) return;
 
   const [user] = await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.id, userId));
-  const amount = parseFloat(coupon.amountUsd).toFixed(2);
-  sendAdminEmailNotification(rawCode, amount, user?.email ?? null);
 
-  logger.info({ couponCode: rawCode, userId, amount }, "Coupon redeemed successfully");
-  res.json({ success: true, amount, message: `$${amount} has been added to your balance!` });
+  if (isLevelBoost) {
+    sendAdminEmailNotification(rawCode, "Level 10 Boost", user?.email ?? null);
+    logger.info({ couponCode: rawCode, userId }, "Level boost coupon redeemed");
+    res.json({ success: true, amount: "0.00", couponType: "level_boost", message: "👑 You've been boosted to Level 10: Legend! All rewards are now unlocked." });
+  } else {
+    const amount = parseFloat(coupon.amountUsd).toFixed(2);
+    sendAdminEmailNotification(rawCode, amount, user?.email ?? null);
+    logger.info({ couponCode: rawCode, userId, amount }, "Coupon redeemed successfully");
+    res.json({ success: true, amount, couponType: "balance", message: `$${amount} has been added to your balance!` });
+  }
 });
 
 export default router;

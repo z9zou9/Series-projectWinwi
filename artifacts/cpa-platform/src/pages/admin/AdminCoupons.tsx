@@ -2,7 +2,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { useState, useEffect, useCallback } from "react";
 import {
   Ticket, Plus, Trash2, Copy, CheckCircle2, AlertCircle,
-  RotateCcw, Filter, Download, ChevronDown, ChevronRight, Globe, Calendar,
+  RotateCcw, Filter, Download, ChevronDown, ChevronRight, Globe, Calendar, Crown,
 } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL;
@@ -11,6 +11,7 @@ type Coupon = {
   id: number;
   code: string;
   amountUsd: string;
+  couponType: string;
   isRedeemed: boolean;
   redeemedBy: string | null;
   redeemedByEmail: string | null;
@@ -71,8 +72,15 @@ export default function AdminCoupons() {
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [genSuccess, setGenSuccess] = useState<string | null>(null);
-  const [lastBatch, setLastBatch] = useState<{ code: string; amountUsd: string }[]>([]);
+  const [lastBatch, setLastBatch] = useState<{ code: string; amountUsd: string; couponType?: string }[]>([]);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  // Level Boost coupon state
+  const [boostQty, setBoostQty] = useState("5");
+  const [boostGenerating, setBoostGenerating] = useState(false);
+  const [boostError, setBoostError] = useState<string | null>(null);
+  const [boostSuccess, setBoostSuccess] = useState<string | null>(null);
+  const [boostBatch, setBoostBatch] = useState<string[]>([]);
 
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [total, setTotal] = useState(0);
@@ -135,6 +143,36 @@ export default function AdminCoupons() {
   }, [page, filter]);
 
   useEffect(() => { fetchCoupons(); }, [fetchCoupons]);
+
+  const handleBoostGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const qty = parseInt(boostQty);
+    if (isNaN(qty) || qty < 1 || qty > 500) {
+      setBoostError("Quantity must be 1–500");
+      return;
+    }
+    setBoostGenerating(true);
+    setBoostError(null);
+    setBoostSuccess(null);
+    setBoostBatch([]);
+    try {
+      const res = await fetch(`${BASE}api/admin/coupons/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ quantity: qty, couponType: "level_boost" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed to generate");
+      setBoostSuccess(`Generated ${data.count} Level 10 Boost coupon${data.count !== 1 ? "s" : ""}`);
+      setBoostBatch((data.coupons ?? []).map((c: { code: string }) => c.code));
+      fetchCoupons();
+    } catch (err: unknown) {
+      setBoostError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setBoostGenerating(false);
+    }
+  };
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,6 +336,104 @@ export default function AdminCoupons() {
                           {copiedCode === c.code
                             ? <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                             : <Copy className="w-3 h-3 text-gray-500" />
+                          }
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ── Level 10 Boost Coupons ── */}
+        <div className="rounded-2xl border border-yellow-500/30 bg-yellow-500/5 backdrop-blur-sm p-6"
+          style={{ boxShadow: "0 0 40px rgba(251,191,36,0.06)" }}>
+          <div className="flex items-center gap-3 mb-1">
+            <div className="p-2 rounded-xl bg-yellow-500/15 ring-1 ring-yellow-500/35">
+              <Crown className="w-5 h-5 text-yellow-400" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-yellow-300">Level 10 Boost Coupons</h2>
+              <p className="text-xs text-yellow-500/70 mt-0.5">
+                When redeemed, instantly elevates the user to <strong className="text-yellow-400">Level 10: Legend</strong> — no balance is added.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-xl border border-yellow-500/20 bg-yellow-500/5 px-4 py-3 text-xs text-yellow-400/80 mb-5 leading-relaxed">
+            ⚠ These coupons grant XP directly to reach Level 10 without affecting the user's withdrawable balance.
+            Use them for special promotions, influencer partnerships, or VIP invites.
+          </div>
+
+          <form onSubmit={handleBoostGenerate} className="flex flex-wrap gap-4 items-end">
+            <div className="flex-1 min-w-[160px]">
+              <label className="block text-xs text-yellow-400/70 mb-1.5">Quantity (max 500)</label>
+              <input
+                type="number"
+                value={boostQty}
+                onChange={e => setBoostQty(e.target.value)}
+                min={1}
+                max={500}
+                className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={boostGenerating}
+              className="px-5 py-2 rounded-lg font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              style={{ background: "rgba(251,191,36,0.18)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.3)" }}
+            >
+              <Crown className="w-4 h-4" />
+              {boostGenerating ? "Generating…" : "Generate Boost Coupons"}
+            </button>
+          </form>
+
+          {boostError && (
+            <div className="mt-3 flex items-center gap-2 text-red-400 text-sm">
+              <AlertCircle className="w-4 h-4 shrink-0" /> {boostError}
+            </div>
+          )}
+
+          {boostSuccess && (
+            <div className="mt-4 flex items-start gap-2 text-yellow-400 text-sm">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p>{boostSuccess}</p>
+                {boostBatch.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-yellow-400/60">Click a code to copy</span>
+                      <button
+                        onClick={() => {
+                          const csv = "Code,Type\n" + boostBatch.map(c => `${c},level_boost`).join("\n");
+                          const blob = new Blob([csv], { type: "text/csv" });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `boost-coupons-${Date.now()}.csv`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="flex items-center gap-1.5 text-xs text-yellow-400/70 hover:text-yellow-300 transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Export CSV
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2 max-h-44 overflow-y-auto">
+                      {boostBatch.map(code => (
+                        <button
+                          key={code}
+                          onClick={() => copyCode(code)}
+                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono text-xs transition-colors"
+                          style={{ background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.22)", color: "#fde68a" }}
+                        >
+                          <Crown className="w-3 h-3 text-yellow-500" />
+                          {code}
+                          {copiedCode === code
+                            ? <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                            : <Copy className="w-3 h-3 text-yellow-600" />
                           }
                         </button>
                       ))}
@@ -503,7 +639,16 @@ export default function AdminCoupons() {
                           }
                         </button>
                       </td>
-                      <td className="px-4 py-3 text-emerald-400 font-medium">${parseFloat(c.amountUsd).toFixed(2)}</td>
+                      <td className="px-4 py-3">
+                        {c.couponType === "level_boost" ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold"
+                            style={{ background: "rgba(251,191,36,0.12)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.28)" }}>
+                            <Crown className="w-3 h-3" /> Level 10
+                          </span>
+                        ) : (
+                          <span className="text-emerald-400 font-medium">${parseFloat(c.amountUsd).toFixed(2)}</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         {c.isRedeemed ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-xs">

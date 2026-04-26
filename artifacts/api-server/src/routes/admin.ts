@@ -1792,11 +1792,18 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
   if (!adminUser) return;
 
   const quantity = Math.min(500, Math.max(1, parseInt(String(req.body.quantity ?? "1"))));
-  const amountUsd = parseFloat(String(req.body.amountUsd ?? "0"));
+  const rawType = String(req.body.couponType ?? "balance");
+  const couponType = ["balance", "level_boost"].includes(rawType) ? rawType : "balance";
 
-  if (isNaN(amountUsd) || amountUsd <= 0 || amountUsd > 1000) {
-    res.status(400).json({ error: "Amount must be between $0.01 and $1000" });
-    return;
+  let amountUsd: number;
+  if (couponType === "level_boost") {
+    amountUsd = 0; // Level boost coupons grant XP not balance
+  } else {
+    amountUsd = parseFloat(String(req.body.amountUsd ?? "0"));
+    if (isNaN(amountUsd) || amountUsd <= 0 || amountUsd > 1000) {
+      res.status(400).json({ error: "Amount must be between $0.01 and $1000" });
+      return;
+    }
   }
 
   const codes: string[] = [];
@@ -1818,6 +1825,7 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
   const rows = codes.map(code => ({
     code,
     amountUsd: amountUsd.toFixed(4),
+    couponType,
     createdBy: adminUser.id,
   }));
 
@@ -1827,10 +1835,10 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
     adminId: adminUser.id,
     action: "generate_coupons",
     targetType: "coupon",
-    details: { quantity, amountUsd },
+    details: { quantity, amountUsd, couponType },
   });
 
-  res.json({ success: true, count: inserted.length, coupons: inserted.map(c => ({ code: c.code, amountUsd: c.amountUsd })) });
+  res.json({ success: true, count: inserted.length, couponType, coupons: inserted.map(c => ({ code: c.code, amountUsd: c.amountUsd, couponType: c.couponType })) });
 });
 
 router.get("/admin/coupons/redemptions-by-ip", async (req: Request, res: Response) => {
@@ -1966,6 +1974,7 @@ router.get("/admin/coupons", async (req: Request, res: Response) => {
       id: couponsTable.id,
       code: couponsTable.code,
       amountUsd: couponsTable.amountUsd,
+      couponType: couponsTable.couponType,
       isRedeemed: couponsTable.isRedeemed,
       redeemedBy: couponsTable.redeemedBy,
       redeemedAt: couponsTable.redeemedAt,
