@@ -1,7 +1,11 @@
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useAdminGetStats, useAdminGetAnalytics } from "@workspace/api-client-react";
-import { Users, Briefcase, Activity, DollarSign, AlertOctagon, ListOrdered, TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { Users, Briefcase, Activity, DollarSign, AlertOctagon, ListOrdered, TrendingUp, TrendingDown, Minus, BarChart2, Globe, MousePointerClick, Clock, ExternalLink } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, AreaChart, Area } from 'recharts';
+
+const GA_MEASUREMENT_ID = "G-95SNZ78F35";
+const GA_PROPERTY_ID = "95SNZ78F35";
+const GA_DASHBOARD_URL = `https://analytics.google.com/analytics/web/#/p${GA_PROPERTY_ID}/reports/reportinghub`;
 
 function TrendBadge({ value }: { value: number }) {
   if (value > 0)  return <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-emerald-400"><TrendingUp className="w-3 h-3" />+{value}%</span>;
@@ -86,6 +90,62 @@ export default function AdminDashboard() {
               </div>
             ))
           )}
+        </div>
+
+        {/* Google Analytics Panel */}
+        <div className="bg-card rounded-3xl border border-border p-6 shadow-xl">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-orange-500/10 flex items-center justify-center">
+                <BarChart2 className="w-5 h-5 text-orange-400" />
+              </div>
+              <div>
+                <h3 className="text-xl font-display font-bold">Google Analytics</h3>
+                <p className="text-xs text-muted-foreground">Tracking ID: {GA_MEASUREMENT_ID}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live Tracking
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+            {[
+              { icon: Globe, label: "Page Views", desc: "All pages tracked", color: "text-blue-400", bg: "bg-blue-500/10" },
+              { icon: Users, label: "Active Users", desc: "Real-time sessions", color: "text-emerald-400", bg: "bg-emerald-500/10" },
+              { icon: MousePointerClick, label: "Events", desc: "Clicks & actions", color: "text-purple-400", bg: "bg-purple-500/10" },
+              { icon: Clock, label: "Avg. Session", desc: "Time on site", color: "text-orange-400", bg: "bg-orange-500/10" },
+            ].map((item, i) => (
+              <div key={i} className="bg-secondary/40 rounded-2xl p-4 border border-border flex flex-col gap-2">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${item.bg}`}>
+                  <item.icon className={`w-4 h-4 ${item.color}`} />
+                </div>
+                <p className="text-sm font-semibold">{item.label}</p>
+                <p className="text-xs text-muted-foreground">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-secondary/30 rounded-2xl border border-border p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+            <div className="flex-1">
+              <p className="text-sm font-semibold mb-1">View full analytics reports</p>
+              <p className="text-xs text-muted-foreground">
+                Open your Google Analytics dashboard to see detailed visitor reports, traffic sources, user behaviour, real-time stats, and more.
+              </p>
+            </div>
+            <a
+              href={GA_DASHBOARD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 inline-flex items-center gap-2 bg-orange-500 hover:bg-orange-400 transition-colors text-white text-sm font-semibold px-5 py-2.5 rounded-xl"
+            >
+              Open GA4 Dashboard
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          </div>
         </div>
 
         {/* Charts */}
