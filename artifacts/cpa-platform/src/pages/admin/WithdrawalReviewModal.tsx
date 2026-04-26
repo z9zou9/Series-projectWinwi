@@ -94,6 +94,16 @@ function fmtSec(sec: number | null) {
   return s > 0 ? `${m}m ${s}s` : `${m}m`;
 }
 
+function fmtDuration(sec: number | null): string {
+  if (sec === null) return "Unknown duration";
+  if (sec < 60) return `${sec} sec`;
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return s > 0 ? `${h} hr ${m} min ${s} sec` : m > 0 ? `${h} hr ${m} min` : `${h} hr`;
+  return s > 0 ? `${m} min ${s} sec` : `${m} min`;
+}
+
 function fmtMethod(m: string) {
   return m.replace("crypto_", "").toUpperCase();
 }
@@ -475,51 +485,104 @@ export function WithdrawalReviewModal({ withdrawalId, onClose, onActionComplete 
                   {data.completions.length === 0 ? (
                     <p className="text-sm text-white/30 py-2">No completions found.</p>
                   ) : (
-                    <div className="overflow-x-auto -mx-1 mt-2">
-                      <table className="w-full text-[11px] text-left" style={{ borderCollapse: "collapse" }}>
-                        <thead>
-                          <tr style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                            {["Offer", "Network", "Started", "Completed", "Duration", "Amount", "Speed"].map(h => (
-                              <th key={h} className="px-2 pb-2 text-white/35 font-bold uppercase tracking-wider text-[9px] whitespace-nowrap">{h}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {data.completions.map(c => {
-                            const tooFast = c.completionTimeSec !== null && c.completionTimeSec < 30;
-                            return (
-                              <tr key={c.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}
-                                className={tooFast ? "bg-red-500/5" : ""}>
-                                <td className="px-2 py-2 max-w-[120px] truncate text-white/80 font-medium" title={c.offerName}>{c.offerName}</td>
-                                <td className="px-2 py-2 text-white/50 whitespace-nowrap">{c.network}</td>
-                                <td className="px-2 py-2 text-white/40 whitespace-nowrap">
-                                  {c.startTime ? format(new Date(c.startTime), "MMM d HH:mm") : "—"}
-                                </td>
-                                <td className="px-2 py-2 text-white/40 whitespace-nowrap">
-                                  {format(new Date(c.completionTime), "MMM d HH:mm")}
-                                </td>
-                                <td className="px-2 py-2 whitespace-nowrap">
-                                  <span style={{ color: tooFast ? "#f87171" : "rgba(255,255,255,0.5)" }}>
-                                    {fmtSec(c.completionTimeSec)}
+                    <div className="space-y-3 mt-2">
+                      {data.completions.map(c => {
+                        const tooFast = c.completionTimeSec !== null && c.completionTimeSec < 30;
+                        const noStart = !c.startTime;
+                        const borderColor = tooFast ? "rgba(248,113,113,0.35)" : "rgba(255,255,255,0.07)";
+                        const bgColor    = tooFast ? "rgba(248,113,113,0.05)" : "rgba(255,255,255,0.025)";
+                        return (
+                          <div key={c.id} className="rounded-xl px-3.5 py-3"
+                            style={{ background: bgColor, border: `1px solid ${borderColor}` }}>
+
+                            {/* ── Top row: offer name / network / amount ── */}
+                            <div className="flex items-start justify-between gap-2 mb-3">
+                              <div className="min-w-0">
+                                <p className="text-[12px] font-semibold text-white/85 truncate leading-tight" title={c.offerName}>
+                                  {c.offerName}
+                                </p>
+                                <span className="text-[10px] text-white/35 capitalize">{c.network}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-[13px] font-bold text-emerald-400">+${c.amount.toFixed(2)}</span>
+                                {c.completionTimeSec !== null && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded"
+                                    style={{
+                                      background: tooFast ? "rgba(248,113,113,0.18)" : "rgba(52,211,153,0.10)",
+                                      color: tooFast ? "#f87171" : "#34d399",
+                                      border: `1px solid ${tooFast ? "rgba(248,113,113,0.3)" : "rgba(52,211,153,0.2)"}`,
+                                    }}>
+                                    {tooFast ? "⚡ SUSPICIOUSLY FAST" : "✓ NORMAL SPEED"}
                                   </span>
-                                </td>
-                                <td className="px-2 py-2 text-emerald-400 font-bold whitespace-nowrap">${c.amount.toFixed(2)}</td>
-                                <td className="px-2 py-2 whitespace-nowrap">
-                                  {c.completionTimeSec !== null && (
-                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded"
-                                      style={{
-                                        background: tooFast ? "rgba(248,113,113,0.15)" : "rgba(52,211,153,0.1)",
-                                        color: tooFast ? "#f87171" : "#34d399",
-                                      }}>
-                                      {tooFast ? "⚡ FAST" : "✓ OK"}
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* ── Timeline row ── */}
+                            <div className="flex items-center gap-2">
+                              {/* Start block */}
+                              <div className="flex-1 min-w-0">
+                                <p className="text-[9px] font-bold uppercase tracking-wider mb-0.5"
+                                  style={{ color: noStart ? "rgba(255,255,255,0.25)" : "#60a5fa" }}>
+                                  ▶ Started
+                                </p>
+                                {c.startTime ? (
+                                  <>
+                                    <p className="text-[11px] font-mono text-white/75 leading-tight">
+                                      {format(new Date(c.startTime), "MMM d, yyyy")}
+                                    </p>
+                                    <p className="text-[12px] font-mono font-semibold text-white/90 leading-tight">
+                                      {format(new Date(c.startTime), "HH:mm:ss")}
+                                    </p>
+                                  </>
+                                ) : (
+                                  <p className="text-[11px] text-white/25 italic">No start time recorded</p>
+                                )}
+                              </div>
+
+                              {/* Duration pill (center) */}
+                              <div className="flex flex-col items-center gap-1 shrink-0 px-1">
+                                <div className="w-10 h-px" style={{ background: "rgba(255,255,255,0.12)" }} />
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap"
+                                  style={{
+                                    background: tooFast ? "rgba(248,113,113,0.15)" : "rgba(255,255,255,0.06)",
+                                    color: tooFast ? "#f87171" : "rgba(255,255,255,0.55)",
+                                    border: `1px solid ${tooFast ? "rgba(248,113,113,0.25)" : "rgba(255,255,255,0.09)"}`,
+                                  }}>
+                                  {c.startTime
+                                    ? fmtDuration(c.completionTimeSec)
+                                    : fmtSec(c.completionTimeSec)}
+                                </span>
+                                <div className="w-10 h-px" style={{ background: "rgba(255,255,255,0.12)" }} />
+                              </div>
+
+                              {/* Completion block */}
+                              <div className="flex-1 min-w-0 text-right">
+                                <p className="text-[9px] font-bold uppercase tracking-wider mb-0.5 text-emerald-400">
+                                  ✓ Completed
+                                </p>
+                                <p className="text-[11px] font-mono text-white/75 leading-tight">
+                                  {format(new Date(c.completionTime), "MMM d, yyyy")}
+                                </p>
+                                <p className="text-[12px] font-mono font-semibold text-white/90 leading-tight">
+                                  {format(new Date(c.completionTime), "HH:mm:ss")}
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* ── Warning for too-fast completions ── */}
+                            {tooFast && (
+                              <div className="mt-2.5 flex items-center gap-1.5 text-[10px]"
+                                style={{ color: "#f87171" }}>
+                                <AlertTriangle size={11} />
+                                <span>
+                                  Completed in only <strong>{fmtDuration(c.completionTimeSec)}</strong> — typical minimum is 30 seconds. Flag for review.
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </Section>
