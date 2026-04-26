@@ -1,4 +1,5 @@
 import { ReactNode, useState } from "react";
+import { AnimatePresence } from "framer-motion";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
 import { BottomNav } from "./BottomNav";
@@ -8,6 +9,10 @@ import { useLocation } from "wouter";
 import { PaymentBgAnimation } from "../PaymentBgAnimation";
 import { OnboardingTour } from "../OnboardingTour";
 import { useOnboarding } from "@/hooks/useOnboarding";
+import { useLevelIntro } from "@/hooks/useLevelIntro";
+import { useUserLevel } from "@/hooks/useUserLevel";
+import { LevelIntroModal } from "../LevelIntroModal";
+import { LevelLegendCelebration } from "../LevelLegendCelebration";
 import { OfferwallProvider } from "@/contexts/OfferwallContext";
 import { WinWiAI } from "../WinWiAI";
 import { useTheme } from "@/lib/theme";
@@ -38,6 +43,8 @@ export function AppLayout({ children, requireAdmin = false }: AppLayoutProps) {
   const [showAuth, setShowAuth] = useState(false);
   const [location] = useLocation();
   const { step, next, skip } = useOnboarding();
+  const { show: showLevelIntro, dismiss: dismissLevelIntro } = useLevelIntro();
+  const { isLegend, dismissLegend } = useUserLevel();
   const { theme } = useTheme();
   const isGlass = theme === "glass";
 
@@ -97,6 +104,16 @@ export function AppLayout({ children, requireAdmin = false }: AppLayoutProps) {
         } />
         <OnboardingTour step={step} name={user?.firstName} onNext={next} onSkip={skip} />
         <WinWiAI hideButton={step !== null} />
+        <AnimatePresence>
+          {showLevelIntro && !step && (
+            <LevelIntroModal key="level-intro" onDismiss={dismissLevelIntro} />
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {isLegend && (
+            <LevelLegendCelebration key="legend" onDismiss={dismissLegend} />
+          )}
+        </AnimatePresence>
       </div>
     </OfferwallProvider>
   );

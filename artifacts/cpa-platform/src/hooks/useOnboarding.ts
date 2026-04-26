@@ -38,6 +38,7 @@ export function useOnboarding() {
       if (s === null) return null;
       if (s >= 5) {          // safety: past AI-reveal
         localStorage.setItem(DONE_KEY, "true");
+        window.dispatchEvent(new Event("winwi-onboarding-done"));
         return null;
       }
       return s + 1;          // 0→welcome 1→earn 2→cashout 3→profile 4→ai-reveal
@@ -47,6 +48,7 @@ export function useOnboarding() {
   function skip() {
     localStorage.setItem(DONE_KEY, "true");
     setStep(null);
+    window.dispatchEvent(new Event("winwi-onboarding-done"));
   }
 
   return { step, next, skip, isActive: step !== null };

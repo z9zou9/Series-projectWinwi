@@ -21,11 +21,14 @@ export function useUserLevel(): {
   data: UserLevelResponse | null;
   loading: boolean;
   levelUp: boolean;
+  isLegend: boolean;
+  dismissLegend: () => void;
   refetch: () => void;
 } {
   const [data, setData] = useState<UserLevelResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [levelUp, setLevelUp] = useState(false);
+  const [isLegend, setIsLegend] = useState(false);
   const lastLevelRef = useRef<number | null>(null);
 
   const fetchOnce = useCallback(async () => {
@@ -40,8 +43,11 @@ export function useUserLevel(): {
         // Detect level-up between renders so we can pulse the badge.
         if (lastLevelRef.current !== null && next.level > lastLevelRef.current) {
           setLevelUp(true);
-          // Auto-clear the flag after the animation has had time to play.
           setTimeout(() => setLevelUp(false), 4000);
+          if (next.level === 10) {
+            setIsLegend(true);
+            setTimeout(() => setIsLegend(false), 12000);
+          }
         }
         lastLevelRef.current = next.level;
         return next;
@@ -58,5 +64,5 @@ export function useUserLevel(): {
     return () => clearInterval(id);
   }, [fetchOnce]);
 
-  return { data, loading, levelUp, refetch: fetchOnce };
+  return { data, loading, levelUp, isLegend, dismissLegend: () => setIsLegend(false), refetch: fetchOnce };
 }

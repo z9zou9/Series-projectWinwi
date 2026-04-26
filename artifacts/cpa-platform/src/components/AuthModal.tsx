@@ -5,6 +5,7 @@ import { useAuth } from "@workspace/replit-auth-web";
 import { useLocation } from "wouter";
 import { WinWiLogo } from "./WinWiLogo";
 import { markOnboardingPending } from "@/hooks/useOnboarding";
+import { markLevelIntroPending } from "@/hooks/useLevelIntro";
 
 interface AuthModalProps {
   onClose: () => void;
@@ -43,7 +44,7 @@ export function AuthModal({ onClose, defaultTab = "login" }: AuthModalProps) {
     } else {
       const result = await register({ email, password, firstName, lastName });
       if (result.error) { setError(result.error); }
-      else { markOnboardingPending(); onClose(); setLocation("/dashboard"); }
+      else { markOnboardingPending(); markLevelIntroPending(); onClose(); setLocation("/dashboard"); }
     }
 
     setLoading(false);
