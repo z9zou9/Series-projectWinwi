@@ -1159,8 +1159,9 @@ function buildPartners(): OfferwallPartner[] {
       ),
       embedUrl: undefined,
       apiEndpoint: `${API_BASE}/offerwall/pubscale-url`,
-      defaultExpanded: true,
-      unsandboxed: true,
+      // PubScale blocks iframe embedding (anti-fraud check renders blank in iframes).
+      // Their official integration pattern is window.open(), so we open in a new tab.
+      openInNewTab: true,
       setupUrl: "https://pubscale.com",
       envKey: "PUBSCALE_APP_ID",
       statusKey: "pubscale" as const,
