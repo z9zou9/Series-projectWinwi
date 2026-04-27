@@ -191,12 +191,7 @@ router.get("/offerwall/pubscale-url", async (req: Request, res: Response) => {
     res.status(503).json({ error: "PubScale not configured" });
     return;
   }
-  // Sandbox mode (per PubScale docs): adds ?sandbox=true so test offers are
-  // served and instant test callbacks are sent. Useful while the live app is
-  // pending PubScale's 24–72h approval, or for manual postback testing.
-  const sandboxFlag = /^(true|1|yes|on)$/i.test(cfg("PUBSCALE_SANDBOX_MODE"));
-  const sandboxQs = sandboxFlag ? "&sandbox=true" : "";
-  const url = `https://wow.pubscale.com?app_id=${encodeURIComponent(appId)}&user_id=${encodeURIComponent(String(req.user.id))}${sandboxQs}`;
+  const url = `https://wow.pubscale.com?app_id=${encodeURIComponent(appId)}&user_id=${encodeURIComponent(String(req.user.id))}`;
   void trackOfferwallOpen(req.user.id, "pubscale");
   res.json({ url });
 });
@@ -671,9 +666,7 @@ router.get("/offerwall/urls", async (req: Request, res: Response) => {
 
   const pubscaleAppId = cfg("PUBSCALE_APP_ID");
   if (pubscaleAppId) {
-    const sandboxFlag = /^(true|1|yes|on)$/i.test(cfg("PUBSCALE_SANDBOX_MODE"));
-    const sandboxQs = sandboxFlag ? "&sandbox=true" : "";
-    urls.pubscale = `https://wow.pubscale.com?app_id=${encodeURIComponent(pubscaleAppId)}&user_id=${userId}${sandboxQs}`;
+    urls.pubscale = `https://wow.pubscale.com?app_id=${encodeURIComponent(pubscaleAppId)}&user_id=${userId}`;
   }
 
   res.setHeader("Cache-Control", "no-store");
