@@ -307,6 +307,7 @@ type OfferwallPartner = {
   feedEndpoint?: string;
   openInNewTab?: boolean;
   popupWindow?: boolean;
+  sameTab?: boolean;
   defaultExpanded?: boolean;
   unsandboxed?: boolean;
   customHtml?: string;
@@ -587,6 +588,7 @@ function PartnerTile({ partner, userId, delay, configured, preloadedUrl, lockedL
     if (partner.apiEndpoint) {
       // URL already resolved from prefetch — open immediately
       if (fetchedUrl) {
+        if (partner.sameTab) { window.location.href = fetchedUrl; return; }
         if (partner.popupWindow) { openOfferwallPopup(fetchedUrl, partner.name); return; }
         if (partner.openInNewTab) { window.open(fetchedUrl, "_blank", "noopener,noreferrer"); return; }
         setOpen(true);
@@ -615,6 +617,7 @@ function PartnerTile({ partner, userId, delay, configured, preloadedUrl, lockedL
             })();
 
         setFetchedUrl(url);
+        if (partner.sameTab) { window.location.href = url; return; }
         if (partner.popupWindow) { openOfferwallPopup(url, partner.name); return; }
         if (partner.openInNewTab) { window.open(url, "_blank", "noopener,noreferrer"); return; }
         setOpen(true);
@@ -1181,10 +1184,10 @@ function buildPartners(): OfferwallPartner[] {
       ),
       embedUrl: undefined,
       apiEndpoint: `${API_BASE}/offerwall/pubscale-url`,
-      // PubScale blocks iframe embedding (anti-fraud check renders blank in iframes).
-      // Their official integration pattern is window.open(). We use a popup-style window
-      // (centered, sized like a modal) so it feels like the other offerwalls visually.
-      popupWindow: true,
+      // PubScale blocks iframe embedding (anti-fraud). Navigate the current tab so
+      // the browser's native back arrow (top-left) returns the user to WinWi in one tap.
+      // The offers page is a SPA route so state is restored instantly on back.
+      sameTab: true,
       setupUrl: "https://pubscale.com",
       envKey: "PUBSCALE_APP_ID",
       statusKey: "pubscale" as const,
