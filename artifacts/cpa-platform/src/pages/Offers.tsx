@@ -72,9 +72,9 @@ type Tab = "offerwall" | "featured";
 // the background). `visible` controls whether the user can see it — this way
 // tapping a tile reveals an already-loaded offerwall instead of waiting.
 function OfferwallModal({
-  embedUrl, title, logoNode, onClose, visible,
-}: { embedUrl: string; title: string; logoNode: React.ReactNode; onClose: () => void; visible: boolean }) {
-  const [expanded, setExpanded] = useState(false);
+  embedUrl, title, logoNode, onClose, visible, defaultExpanded = false,
+}: { embedUrl: string; title: string; logoNode: React.ReactNode; onClose: () => void; visible: boolean; defaultExpanded?: boolean }) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const { setOfferwallOpen } = useOfferwallOpen();
 
@@ -270,6 +270,7 @@ type OfferwallPartner = {
   apiEndpoint?: string;
   feedEndpoint?: string;
   openInNewTab?: boolean;
+  defaultExpanded?: boolean;
   customHtml?: string;
   setupUrl: string;
   envKey: string;
@@ -795,6 +796,7 @@ function PartnerTile({ partner, userId, delay, configured, preloadedUrl, lockedL
           logoNode={partner.logoNode}
           onClose={() => setOpen(false)}
           visible={open}
+          defaultExpanded={partner.defaultExpanded}
         />
       )}
 
@@ -1138,7 +1140,7 @@ function buildPartners(): OfferwallPartner[] {
       ),
       embedUrl: undefined,
       apiEndpoint: `${API_BASE}/offerwall/pubscale-url`,
-      openInNewTab: true,
+      defaultExpanded: true,
       setupUrl: "https://pubscale.com",
       envKey: "PUBSCALE_APP_ID",
       statusKey: "pubscale" as const,
