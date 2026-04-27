@@ -49,6 +49,25 @@ function useOfferwallUrls() {
 const BASE = import.meta.env.BASE_URL;
 const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
 
+// Open an offerwall in a centered popup window. Used for partners that block
+// iframe embedding (e.g. PubScale) — the popup behaves like a floating modal
+// from the user's perspective: separate window, centered, sized like a modal,
+// no parent navigation chrome. Falls back to a new tab if the popup is blocked.
+function openOfferwallPopup(url: string, name: string): void {
+  const w = Math.min(480, window.screen.availWidth - 40);
+  const h = Math.min(820, window.screen.availHeight - 80);
+  const left = Math.max(0, Math.round((window.screen.availWidth  - w) / 2));
+  const top  = Math.max(0, Math.round((window.screen.availHeight - h) / 2));
+  const features = [
+    `width=${w}`, `height=${h}`, `left=${left}`, `top=${top}`,
+    "popup=yes", "scrollbars=yes", "resizable=yes",
+    "menubar=no", "toolbar=no", "location=no", "status=no",
+  ].join(",");
+  const win = window.open(url, name, features);
+  // Popup blockers / mobile browsers may refuse — fall back to a normal new tab.
+  if (!win) window.open(url, "_blank", "noopener,noreferrer");
+}
+
 
 const fadeUp = (delay = 0) => ({
   initial: { opacity: 0, y: 16 },
@@ -287,6 +306,7 @@ type OfferwallPartner = {
   apiEndpoint?: string;
   feedEndpoint?: string;
   openInNewTab?: boolean;
+  popupWindow?: boolean;
   defaultExpanded?: boolean;
   unsandboxed?: boolean;
   customHtml?: string;
@@ -493,9 +513,9 @@ function PartnerTile({ partner, userId, delay, configured, preloadedUrl, lockedL
   const isReady = !!(staticUrl) || (!!partner.feedEndpoint && configured !== false) || (!!partner.apiEndpoint && configured !== false) || (!!partner.customHtml);
 
   // ── Prefetch URL on hover (fallback if bulk fetch hasn't resolved yet) ─────
-  // Skipped for openInNewTab networks — traffic should only start on explicit user click.
+  // Skipped for openInNewTab/popupWindow networks — traffic should only start on explicit user click.
   const startPrefetch = useCallback(() => {
-    if (!isReady || !partner.apiEndpoint || partner.openInNewTab || fetchedUrl || prefetchPromise.current) return;
+    if (!isReady || !partner.apiEndpoint || partner.openInNewTab || partner.popupWindow || fetchedUrl || prefetchPromise.current) return;
     prefetchPromise.current = (async () => {
       const res = await fetch(partner.apiEndpoint!, { credentials: "include" });
       if (!res.ok) {
@@ -567,6 +587,7 @@ function PartnerTile({ partner, userId, delay, configured, preloadedUrl, lockedL
     if (partner.apiEndpoint) {
       // URL already resolved from prefetch — open immediately
       if (fetchedUrl) {
+        if (partner.popupWindow) { openOfferwallPopup(fetchedUrl, partner.name); return; }
         if (partner.openInNewTab) { window.open(fetchedUrl, "_blank", "noopener,noreferrer"); return; }
         setOpen(true);
         return;
@@ -594,6 +615,7 @@ function PartnerTile({ partner, userId, delay, configured, preloadedUrl, lockedL
             })();
 
         setFetchedUrl(url);
+        if (partner.popupWindow) { openOfferwallPopup(url, partner.name); return; }
         if (partner.openInNewTab) { window.open(url, "_blank", "noopener,noreferrer"); return; }
         setOpen(true);
       } catch (err) {
@@ -807,7 +829,7 @@ function PartnerTile({ partner, userId, delay, configured, preloadedUrl, lockedL
       {/* Always mount once URL is known — iframe pre-loads in background.
           `visible` flips on tap so the already-loaded content appears instantly.
           Explicitly excluded for openInNewTab networks to prevent hidden iframe loading. */}
-      {resolvedUrl && !partner.feedEndpoint && !partner.customHtml && !partner.openInNewTab && (
+      {resolvedUrl && !partner.feedEndpoint && !partner.customHtml && !partner.openInNewTab && !partner.popupWindow && (
         <OfferwallModal
           embedUrl={resolvedUrl}
           title={partner.name}
@@ -1160,8 +1182,9 @@ function buildPartners(): OfferwallPartner[] {
       embedUrl: undefined,
       apiEndpoint: `${API_BASE}/offerwall/pubscale-url`,
       // PubScale blocks iframe embedding (anti-fraud check renders blank in iframes).
-      // Their official integration pattern is window.open(), so we open in a new tab.
-      openInNewTab: true,
+      // Their official integration pattern is window.open(). We use a popup-style window
+      // (centered, sized like a modal) so it feels like the other offerwalls visually.
+      popupWindow: true,
       setupUrl: "https://pubscale.com",
       envKey: "PUBSCALE_APP_ID",
       statusKey: "pubscale" as const,
