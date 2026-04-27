@@ -154,7 +154,7 @@ router.get("/offerwall/status", async (_req: Request, res: Response) => {
     upwall: !!cfg("UPWALL_APP_ID"),
     playtime: !!cfg("PLAYTIME_APP_ID"),
     clickwall: !!cfg("CLICKWALL_APP_ID"),
-    pubscale: !!cfg("PUBSCALE_APP_ID"),
+    pubscale: !!cfg("PUBSCALE_APP_ID") && !!cfg("PUBSCALE_SECRET_KEY"),
     _settings: settings,
     // Premium walls are gated by user level. Frontend shows a lock overlay
     // when current level < requiredLevel.
@@ -1611,7 +1611,6 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
   const value     = q.value;
   const token     = q.token;
   const sigParam  = q.signature;
-  const payoutRaw = q.payout_usd ?? q.value;
   const offerName = q.offer_name ?? "PubScale offer";
 
   if (!userId || !token || value == null || !sigParam) {
@@ -1640,10 +1639,11 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
     return;
   }
 
-  // Use payout_usd when provided (gross publisher payout) and apply the
-  // platform's revenue share. Falls back to `value` (user reward) when
-  // payout_usd is absent — admin can still cap this via the rate setting.
-  const payoutUsd = Math.abs(Number(payoutRaw));
+  // SECURITY: only the signed `value` field is trusted for crediting. PubScale
+  // also sends an unsigned `payout_usd` param which we capture for analytics
+  // (postbackData) but must NOT use for the credit amount — a tampered
+  // `payout_usd` with a valid signature over `value` could otherwise drain us.
+  const payoutUsd = Math.abs(Number(value));
   if (!isFinite(payoutUsd)) {
     res.status(400).type("text/plain").send("BAD_PAYOUT");
     return;

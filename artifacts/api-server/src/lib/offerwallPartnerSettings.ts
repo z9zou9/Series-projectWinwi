@@ -13,6 +13,7 @@ export type PartnerSettingsMap = Record<string, PartnerSetting>;
 export const OFFERWALL_PARTNER_IDS = [
   "adtowall", "offery", "pixylabs", "adswedmedia", "ovnix",
   "zadfly", "taskwall", "upwall", "playtime", "clickwall",
+  "pubscale",
 ] as const;
 
 export type PartnerId = (typeof OFFERWALL_PARTNER_IDS)[number];
