@@ -21,6 +21,7 @@ const PARTNER_LABELS: Record<string, { name: string; color: string }> = {
   upwall:      { name: "UpWall",      color: "#22c55e" },
   playtime:    { name: "Playtime",    color: "#a855f7" },
   clickwall:   { name: "Clickwall",   color: "#f97316" },
+  pubscale:    { name: "PubScale",    color: "#14b8a6" },
 };
 
 // Sort partner ids by sortOrder (stable). Returns ids in display order.

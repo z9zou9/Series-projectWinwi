@@ -154,6 +154,7 @@ router.get("/offerwall/status", async (_req: Request, res: Response) => {
     upwall: !!cfg("UPWALL_APP_ID"),
     playtime: !!cfg("PLAYTIME_APP_ID"),
     clickwall: !!cfg("CLICKWALL_APP_ID"),
+    pubscale: !!cfg("PUBSCALE_APP_ID"),
     _settings: settings,
     // Premium walls are gated by user level. Frontend shows a lock overlay
     // when current level < requiredLevel.
@@ -175,6 +176,23 @@ router.get("/offerwall/clickwall-url", async (req: Request, res: Response) => {
   }
   const url = `https://clickwall.net/app/iframe/${encodeURIComponent(appId)}/${encodeURIComponent(String(req.user.id))}`;
   void trackOfferwallOpen(req.user.id, "clickwall");
+  res.json({ url });
+});
+
+// ── PubScale URL endpoint ──────────────────────────────────────────────────
+// Hosted: https://wow.pubscale.com?app_id=[APP_ID]&user_id=[USER_ID]
+router.get("/offerwall/pubscale-url", async (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  const appId = cfg("PUBSCALE_APP_ID");
+  if (!appId) {
+    res.status(503).json({ error: "PubScale not configured" });
+    return;
+  }
+  const url = `https://wow.pubscale.com?app_id=${encodeURIComponent(appId)}&user_id=${encodeURIComponent(String(req.user.id))}`;
+  void trackOfferwallOpen(req.user.id, "pubscale");
   res.json({ url });
 });
 
@@ -586,7 +604,7 @@ router.get("/offerwall/urls", async (req: Request, res: Response) => {
   }
 
   const userId = encodeURIComponent(req.user.id);
-  const urls: Record<string, string | null> = { adtowall: null, offery: null, pixylabs: null, adswedmedia: null, ovnix: null, zadfly: null, taskwall: null, upwall: null, playtime: null, clickwall: null };
+  const urls: Record<string, string | null> = { adtowall: null, offery: null, pixylabs: null, adswedmedia: null, ovnix: null, zadfly: null, taskwall: null, upwall: null, playtime: null, clickwall: null, pubscale: null };
 
   // AdToWall URL is gated behind a minimum user level — never return it
   // for under-leveled users, even via this batch endpoint, otherwise the
@@ -644,6 +662,11 @@ router.get("/offerwall/urls", async (req: Request, res: Response) => {
   const clickwallAppId = cfg("CLICKWALL_APP_ID");
   if (clickwallAppId) {
     urls.clickwall = `https://clickwall.net/app/iframe/${encodeURIComponent(clickwallAppId)}/${userId}`;
+  }
+
+  const pubscaleAppId = cfg("PUBSCALE_APP_ID");
+  if (pubscaleAppId) {
+    urls.pubscale = `https://wow.pubscale.com?app_id=${encodeURIComponent(pubscaleAppId)}&user_id=${userId}`;
   }
 
   res.setHeader("Cache-Control", "no-store");
@@ -1567,6 +1590,105 @@ router.get("/postback/clickwall", async (req: Request, res: Response) => {
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, txid }, "ClickWall postback failed");
+    res.status(500).type("text/plain").send("ERROR");
+  }
+});
+
+// ── PubScale Postback ───────────────────────────────────────────────────────
+// PubScale sends a server-to-server GET to /api/postback/pubscale with the
+// parameters configured in the PubScale dashboard's S2S key-value builder.
+// Required (from PubScale docs):
+//   user_id, value (user reward), token (transaction id), signature
+// Optional (used for analytics / logging):
+//   payout_usd, click_datetime, conversion_datetime, country, gaid, idfa,
+//   ip, offer_id, offer_name, package_name, useragent, goal_name, goal_value
+// Signature: MD5(user_id + value + token + secret_key)  — concat in field
+// order. Verify with the first live postback; adjust the concat order here
+// if PubScale's dashboard reports a different recipe.
+router.get("/postback/pubscale", async (req: Request, res: Response) => {
+  const q = req.query as Record<string, string | undefined>;
+  const userId    = q.user_id;
+  const value     = q.value;
+  const token     = q.token;
+  const sigParam  = q.signature;
+  const payoutRaw = q.payout_usd ?? q.value;
+  const offerName = q.offer_name ?? "PubScale offer";
+
+  if (!userId || !token || value == null || !sigParam) {
+    logger.warn({ q }, "PubScale postback missing required params");
+    res.status(400).type("text/plain").send("BAD_REQUEST");
+    return;
+  }
+  if (userId.length > 255 || token.length > 120) {
+    res.status(400).type("text/plain").send("BAD_REQUEST");
+    return;
+  }
+
+  const secretKey = cfg("PUBSCALE_SECRET_KEY");
+  if (!secretKey) {
+    logger.error("PubScale secret key not configured");
+    res.status(503).type("text/plain").send("NOT_CONFIGURED");
+    return;
+  }
+
+  const expected = createHash("md5").update(userId + value + token + secretKey).digest("hex");
+  const sigBuf = Buffer.from(sigParam.toLowerCase(), "utf8");
+  const expBuf = Buffer.from(expected.toLowerCase(), "utf8");
+  if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
+    logger.warn({ userId, token, expected, sigParam }, "PubScale postback signature mismatch");
+    res.status(401).type("text/plain").send("BAD_SIG");
+    return;
+  }
+
+  // Use payout_usd when provided (gross publisher payout) and apply the
+  // platform's revenue share. Falls back to `value` (user reward) when
+  // payout_usd is absent — admin can still cap this via the rate setting.
+  const payoutUsd = Math.abs(Number(payoutRaw));
+  if (!isFinite(payoutUsd)) {
+    res.status(400).type("text/plain").send("BAD_PAYOUT");
+    return;
+  }
+  const netUsd = applyOfferwallRate("pubscale", payoutUsd);
+
+  const clickId = `pubscale:${token}`;
+
+  try {
+    const [user] = await db.select({ id: usersTable.id })
+      .from(usersTable).where(eq(usersTable.id, userId));
+    if (!user) {
+      logger.warn({ userId, token }, "PubScale postback for unknown user");
+      res.status(404).type("text/plain").send("USER_NOT_FOUND");
+      return;
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const inserted = await tx.insert(conversionsTable).values({
+        clickId,
+        userId,
+        amount: String(netUsd),
+        status: "completed",
+        postbackData: { ...q, source: "pubscale", offer_name: offerName },
+      }).onConflictDoNothing({ target: conversionsTable.clickId }).returning({ id: conversionsTable.id });
+
+      if (inserted.length === 0) return "dup";
+
+      if (payoutUsd > 0) {
+        await tx.insert(userProfilesTable)
+          .values({ userId, balance: "0", totalEarned: "0" })
+          .onConflictDoNothing();
+        await tx.update(userProfilesTable).set({
+          balance: sql`${userProfilesTable.balance} + ${netUsd}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${netUsd}`,
+        }).where(eq(userProfilesTable.userId, userId));
+      }
+      return "ok";
+    });
+
+    logger.info({ userId, token, payoutUsd, offerName, result },
+      result === "dup" ? "PubScale postback duplicate" : "PubScale conversion processed");
+    res.type("text/plain").send("OK");
+  } catch (err) {
+    logger.error({ err, userId, token }, "PubScale postback failed");
     res.status(500).type("text/plain").send("ERROR");
   }
 });

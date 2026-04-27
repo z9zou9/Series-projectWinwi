@@ -16,7 +16,7 @@ import { Lock } from "lucide-react";
 
 type NetworkAdminSettings = { isVisible: boolean; sortOrder: number };
 type NetworkLock = { requiredLevel: number };
-type OfferwallStatus = { adtowall: boolean; offery: boolean; pixylabs: boolean; adswedmedia: boolean; ovnix: boolean; zadfly: boolean; taskwall: boolean; upwall: boolean; playtime: boolean; clickwall: boolean; _settings?: Record<string, NetworkAdminSettings>; _locks?: Record<string, NetworkLock> };
+type OfferwallStatus = { adtowall: boolean; offery: boolean; pixylabs: boolean; adswedmedia: boolean; ovnix: boolean; zadfly: boolean; taskwall: boolean; upwall: boolean; playtime: boolean; clickwall: boolean; pubscale: boolean; _settings?: Record<string, NetworkAdminSettings>; _locks?: Record<string, NetworkLock> };
 
 function useOfferwallStatus() {
   const [status, setStatus] = useState<OfferwallStatus | null>(null);
@@ -24,7 +24,7 @@ function useOfferwallStatus() {
     fetch(`${API_BASE}/offerwall/status`, { credentials: "include" })
       .then(r => r.json())
       .then((d: OfferwallStatus) => setStatus(d))
-      .catch(() => setStatus({ adtowall: false, offery: false, pixylabs: false, adswedmedia: false, ovnix: false, zadfly: false, taskwall: false, upwall: false, playtime: false, clickwall: false }));
+      .catch(() => setStatus({ adtowall: false, offery: false, pixylabs: false, adswedmedia: false, ovnix: false, zadfly: false, taskwall: false, upwall: false, playtime: false, clickwall: false, pubscale: false }));
   }, []);
   return status;
 }
@@ -1115,6 +1115,32 @@ function buildPartners(): OfferwallPartner[] {
       setupUrl: "https://clickwall.net",
       envKey: "CLICKWALL_APP_ID",
       statusKey: "clickwall" as const,
+    },
+    {
+      id: "pubscale",
+      name: "PubScale",
+      tagline: "Premium global offers & rewards",
+      accentColor: "#14b8a6",
+      glowColor: "rgba(20,184,166,0.30)",
+      badgeLabel: "New",
+      badgeBg: "linear-gradient(135deg, #0d9488, #14b8a6)",
+      badgeText: "#fff",
+      offerCount: "500+",
+      avgPayout: "$4.80",
+      bgPattern: "linear-gradient(145deg, #001a17 0%, #002b25 50%, #001a17 100%)",
+      logoNode: (
+        <div
+          className="w-full h-full flex items-center justify-center rounded-lg p-1"
+          style={{ background: "linear-gradient(145deg, #ecfdf5 0%, #d1faf0 100%)", boxShadow: "inset 0 0 0 1px rgba(20,184,166,0.45), 0 4px 12px rgba(20,184,166,0.30)" }}
+        >
+          <img src={`${BASE}pubscale-logo.webp`} alt="PubScale" className="w-full h-full object-contain" />
+        </div>
+      ),
+      embedUrl: undefined,
+      apiEndpoint: `${API_BASE}/offerwall/pubscale-url`,
+      setupUrl: "https://pubscale.com",
+      envKey: "PUBSCALE_APP_ID",
+      statusKey: "pubscale" as const,
     },
   ];
 }
