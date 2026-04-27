@@ -1140,7 +1140,7 @@ function buildPartners(): OfferwallPartner[] {
       ),
       embedUrl: undefined,
       apiEndpoint: `${API_BASE}/offerwall/pubscale-url`,
-      defaultExpanded: true,
+      openInNewTab: true,
       setupUrl: "https://pubscale.com",
       envKey: "PUBSCALE_APP_ID",
       statusKey: "pubscale" as const,
