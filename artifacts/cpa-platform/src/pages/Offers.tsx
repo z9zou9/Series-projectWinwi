@@ -72,8 +72,8 @@ type Tab = "offerwall" | "featured";
 // the background). `visible` controls whether the user can see it — this way
 // tapping a tile reveals an already-loaded offerwall instead of waiting.
 function OfferwallModal({
-  embedUrl, title, logoNode, onClose, visible, defaultExpanded = false,
-}: { embedUrl: string; title: string; logoNode: React.ReactNode; onClose: () => void; visible: boolean; defaultExpanded?: boolean }) {
+  embedUrl, title, logoNode, onClose, visible, defaultExpanded = false, unsandboxed = false,
+}: { embedUrl: string; title: string; logoNode: React.ReactNode; onClose: () => void; visible: boolean; defaultExpanded?: boolean; unsandboxed?: boolean }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const { setOfferwallOpen } = useOfferwallOpen();
@@ -212,19 +212,36 @@ function OfferwallModal({
             )}
           </AnimatePresence>
 
-          {/* iframe — always rendered, loads in background before modal is shown */}
-          <iframe
-            src={embedUrl}
-            title={title}
-            className="w-full h-full block"
-            style={{ border: 0, padding: 0, margin: 0 }}
-            scrolling="yes"
-            frameBorder={0}
-            loading="eager"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-top-navigation-by-user-activation"
-            allow="payment; clipboard-write; accelerometer; autoplay; camera; microphone"
-            onLoad={() => setIframeLoaded(true)}
-          />
+          {/* iframe — always rendered, loads in background before modal is shown.
+              `unsandboxed` partners (e.g. PubScale) need full iframe permissions because
+              their offer-feed page checks for cookies/postMessage that fail in sandboxed
+              iframes. Trusted offerwall partners are safe to embed without sandbox. */}
+          {unsandboxed ? (
+            <iframe
+              src={embedUrl}
+              title={title}
+              className="w-full h-full block"
+              style={{ border: 0, padding: 0, margin: 0 }}
+              scrolling="yes"
+              frameBorder={0}
+              loading="eager"
+              allow="payment; clipboard-write; accelerometer; autoplay; camera; microphone"
+              onLoad={() => setIframeLoaded(true)}
+            />
+          ) : (
+            <iframe
+              src={embedUrl}
+              title={title}
+              className="w-full h-full block"
+              style={{ border: 0, padding: 0, margin: 0 }}
+              scrolling="yes"
+              frameBorder={0}
+              loading="eager"
+              sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-top-navigation-by-user-activation"
+              allow="payment; clipboard-write; accelerometer; autoplay; camera; microphone"
+              onLoad={() => setIframeLoaded(true)}
+            />
+          )}
 
           {/* Floating bottom-right button — open in new tab */}
           <motion.a
@@ -271,6 +288,7 @@ type OfferwallPartner = {
   feedEndpoint?: string;
   openInNewTab?: boolean;
   defaultExpanded?: boolean;
+  unsandboxed?: boolean;
   customHtml?: string;
   setupUrl: string;
   envKey: string;
@@ -797,6 +815,7 @@ function PartnerTile({ partner, userId, delay, configured, preloadedUrl, lockedL
           onClose={() => setOpen(false)}
           visible={open}
           defaultExpanded={partner.defaultExpanded}
+          unsandboxed={partner.unsandboxed}
         />
       )}
 
@@ -1140,7 +1159,8 @@ function buildPartners(): OfferwallPartner[] {
       ),
       embedUrl: undefined,
       apiEndpoint: `${API_BASE}/offerwall/pubscale-url`,
-      openInNewTab: true,
+      defaultExpanded: true,
+      unsandboxed: true,
       setupUrl: "https://pubscale.com",
       envKey: "PUBSCALE_APP_ID",
       statusKey: "pubscale" as const,
