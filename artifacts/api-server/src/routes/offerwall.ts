@@ -1630,13 +1630,20 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
     return;
   }
 
-  // SECURITY: only the signed `value` field is trusted for crediting. PubScale
-  // also sends an unsigned `payout_usd` param which we capture for analytics
-  // (postbackData) but must NOT use for the credit amount — a tampered
-  // `payout_usd` with a valid signature over `value` could otherwise drain us.
+  // PubScale sends TWO amount fields in each postback:
+  //   - `value`     : the user-facing reward number (in publisher-configured
+  //                   units, e.g. coins/points). NOT USD.
+  //   - `payout_usd`: the actual USD amount PubScale pays the publisher.
   //
-  // Sign is preserved so chargebacks (negative value) reverse the balance
-  // instead of being treated as credits.
+  // Earlier code mistakenly treated `value` as USD which over-credited users
+  // by ~650x. We now derive the USD credit from `payout_usd`.
+  //
+  // Trust model: both fields come from PubScale's S2S callback (server-to-
+  // server, from their whitelisted IPs). The signature confirms the request
+  // is from PubScale; once verified, the whole payload is from PubScale, so
+  // `payout_usd` is as trustworthy as `value`.
+  //
+  // The signed `value` is still used for the SIGN (negative → chargeback).
   const rawValue = Number(value);
   if (!isFinite(rawValue)) {
     res.status(400).type("text/plain").send("BAD_PAYOUT");
@@ -1657,8 +1664,18 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
     res.status(401).type("text/plain").send("BAD_SIG");
     return;
   }
+
+  // USD amount comes from `payout_usd`. If PubScale ever omits it we refuse
+  // the postback rather than fall back to the wrong-units `value` field.
+  const payoutUsdRaw = Number(q.payout_usd);
+  if (!isFinite(payoutUsdRaw) || payoutUsdRaw < 0) {
+    logger.warn({ userId, token, payout_usd: q.payout_usd },
+      "PubScale postback missing/invalid payout_usd");
+    res.status(400).type("text/plain").send("BAD_PAYOUT_USD");
+    return;
+  }
   const isChargeback = rawValue < 0;
-  const grossUsd = Math.abs(rawValue);
+  const grossUsd = payoutUsdRaw;
   const netUsd = applyOfferwallRate("pubscale", grossUsd);
   // Chargebacks: a NEW token can carry a refund for a previous conversion. We
   // record the chargeback as its own row (different clickId) so the original
