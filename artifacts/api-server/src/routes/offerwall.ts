@@ -1643,14 +1643,21 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
   // also sends an unsigned `payout_usd` param which we capture for analytics
   // (postbackData) but must NOT use for the credit amount — a tampered
   // `payout_usd` with a valid signature over `value` could otherwise drain us.
-  const payoutUsd = Math.abs(Number(value));
-  if (!isFinite(payoutUsd)) {
+  //
+  // Sign is preserved so chargebacks (negative value) reverse the balance
+  // instead of being treated as credits.
+  const rawValue = Number(value);
+  if (!isFinite(rawValue)) {
     res.status(400).type("text/plain").send("BAD_PAYOUT");
     return;
   }
-  const netUsd = applyOfferwallRate("pubscale", payoutUsd);
-
-  const clickId = `pubscale:${token}`;
+  const isChargeback = rawValue < 0;
+  const grossUsd = Math.abs(rawValue);
+  const netUsd = applyOfferwallRate("pubscale", grossUsd);
+  // Chargebacks: a NEW token can carry a refund for a previous conversion. We
+  // record the chargeback as its own row (different clickId) so the original
+  // conversion stays intact for audit, then SUBTRACT from balance.
+  const clickId = isChargeback ? `pubscale:cb:${token}` : `pubscale:${token}`;
 
   try {
     const [user] = await db.select({ id: usersTable.id })
@@ -1665,27 +1672,39 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
       const inserted = await tx.insert(conversionsTable).values({
         clickId,
         userId,
-        amount: String(netUsd),
-        status: "completed",
-        postbackData: { ...q, source: "pubscale", offer_name: offerName },
+        amount: String(isChargeback ? -netUsd : netUsd),
+        status: isChargeback ? "reversed" : "completed",
+        postbackData: { ...q, source: "pubscale", offer_name: offerName, chargeback: isChargeback },
       }).onConflictDoNothing({ target: conversionsTable.clickId }).returning({ id: conversionsTable.id });
 
       if (inserted.length === 0) return "dup";
 
-      if (payoutUsd > 0) {
+      if (grossUsd > 0) {
         await tx.insert(userProfilesTable)
           .values({ userId, balance: "0", totalEarned: "0" })
           .onConflictDoNothing();
-        await tx.update(userProfilesTable).set({
-          balance: sql`${userProfilesTable.balance} + ${netUsd}`,
-          totalEarned: sql`${userProfilesTable.totalEarned} + ${netUsd}`,
-        }).where(eq(userProfilesTable.userId, userId));
+        if (isChargeback) {
+          // Subtract from balance, but never let it go below 0. Don't reduce
+          // totalEarned (lifetime gross stays the same; chargebacks are losses).
+          await tx.update(userProfilesTable).set({
+            balance: sql`GREATEST(${userProfilesTable.balance}::numeric - ${netUsd}, 0)`,
+          }).where(eq(userProfilesTable.userId, userId));
+        } else {
+          await tx.update(userProfilesTable).set({
+            balance: sql`${userProfilesTable.balance} + ${netUsd}`,
+            totalEarned: sql`${userProfilesTable.totalEarned} + ${netUsd}`,
+          }).where(eq(userProfilesTable.userId, userId));
+        }
       }
       return "ok";
     });
 
-    logger.info({ userId, token, payoutUsd, offerName, result },
-      result === "dup" ? "PubScale postback duplicate" : "PubScale conversion processed");
+    logger.info({ userId, token, grossUsd, netUsd, isChargeback, offerName, result },
+      result === "dup"
+        ? "PubScale postback duplicate"
+        : isChargeback
+          ? "PubScale chargeback processed"
+          : "PubScale conversion processed");
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, token }, "PubScale postback failed");
