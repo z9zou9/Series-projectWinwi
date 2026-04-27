@@ -1,0 +1,91 @@
+# Sandbox Environment
+
+The Sandbox environment allows you to fully test the integration before releasing your app to production. You can simulate the complete workflow from SDK initialization to receiving callbacks without affecting the live environment.
+
+{% hint style="info" %}
+Your app does not need to be live or published to use the Sandbox environment.
+{% endhint %}
+
+***
+
+## Launch SandBox
+
+<figure><img src="https://95496035-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/spaces%2Fx0ylFv11SuG05Xj0pGLn%2Fuploads%2FwrZvgCeUlDm78zCmrR8m%2FScreenshot%202025-06-16%20at%206.10.05%E2%80%AFPM.png?alt=media&#x26;token=4aa3c5fd-20f9-414f-977e-0efe3e7e074e" alt=""><figcaption><p>Launch Sandbox mode</p></figcaption></figure>
+
+**Launch the Sandbox**: Click **Launch Sandbox** to begin testing your integration.
+
+<figure><img src="https://95496035-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/spaces%2Fx0ylFv11SuG05Xj0pGLn%2Fuploads%2F3Zeao4OQxzQ66GukIlNL%2FScreenshot%202025-06-16%20at%206.19.39%E2%80%AFPM.png?alt=media&#x26;token=ccb42901-ea57-4fce-9a86-062e433fa173" alt=""><figcaption><p>Enter an User ID for getting logs</p></figcaption></figure>
+
+Input a test User ID and click **Go**.
+
+### Setting User ID During SDK Initialization
+
+{% tabs %}
+{% tab title="Android" %}
+Call `setUniqueId("YOUR_USER_ID")` during SDK initialization.
+{% endtab %}
+
+{% tab title="Web" %}
+Set Unique user id by passing a query param`?user_id=YOUR_USER_ID`
+{% endtab %}
+
+{% tab title="API" %}
+In the tracking link provided, Append Unique user id as query param `user_id: YOUR_USER_ID`
+{% endtab %}
+{% endtabs %}
+
+> **Important:** The User ID you enter here must be the same as the User ID used in your SDK initialization. This ensures that all events and callbacks are properly linked and you receive the test callback for this user.
+
+***
+
+## Enable Sandbox Mode
+
+{% tabs %}
+{% tab title="Android" %}
+Call `setSandboxEnabled(true)` during SDK initialization.
+{% endtab %}
+
+{% tab title="Web" %}
+Enable sandbox mode by passing a query param`?sandbox=true`
+{% endtab %}
+
+{% tab title="API" %}
+Get sandbox mode offers by passing the sandbox key in the API body as `sandbox: true`
+{% endtab %}
+{% endtabs %}
+
+***
+
+## System Logs
+
+<figure><img src="https://95496035-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/spaces%2Fx0ylFv11SuG05Xj0pGLn%2Fuploads%2FmDBgLVhTO05bWBn3o6Ah%2FScreenshot%202025-06-17%20at%202.59.04%E2%80%AFPM.png?alt=media&#x26;token=e6d34c3e-9563-41a4-8e5d-2ee6e6b2a56e" alt=""><figcaption><p>System logs</p></figcaption></figure>
+
+**Trigger Events**: Perform actions in your application. Corresponding events will be logged in the **System Logs**.&#x20;
+
+{% hint style="info" %}
+Resetting the history will clear all offer progress for this user, allowing you to retest offers from the start.
+{% endhint %}
+
+💡 You can configure a **Server-to-Server (S2S) callback** to receive event data directly on your server. Check [Integeration Steps](https://pubscale.gitbook.io/offerwall-sdk/server-to-server-s2s-callback-configuration).
+
+{% hint style="info" %}
+If you are able to see all expected events in the System Logs and receive callbacks correctly during your Sandbox testing, you can be confident that your integration is set up properly and ready for production.
+{% endhint %}
+
+
+---
+
+# Agent Instructions: Querying This Documentation
+
+If you need additional information that is not directly available in this page, you can query the documentation dynamically by asking a question.
+
+Perform an HTTP GET request on the current page URL with the `ask` query parameter:
+
+```
+GET https://pubscale.gitbook.io/offerwall-sdk/sandbox-environment/sandbox-environment.md?ask=<question>
+```
+
+The question should be specific, self-contained, and written in natural language.
+The response will contain a direct answer to the question and relevant excerpts and sources from the documentation.
+
+Use this mechanism when the answer is not explicitly present in the current page, you need clarification or additional context, or you want to retrieve related documentation sections.
