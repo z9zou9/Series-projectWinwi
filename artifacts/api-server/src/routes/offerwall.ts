@@ -1630,15 +1630,6 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
     return;
   }
 
-  const expected = createHash("md5").update(userId + value + token + secretKey).digest("hex");
-  const sigBuf = Buffer.from(sigParam.toLowerCase(), "utf8");
-  const expBuf = Buffer.from(expected.toLowerCase(), "utf8");
-  if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
-    logger.warn({ userId, token, expected, sigParam }, "PubScale postback signature mismatch");
-    res.status(401).type("text/plain").send("BAD_SIG");
-    return;
-  }
-
   // SECURITY: only the signed `value` field is trusted for crediting. PubScale
   // also sends an unsigned `payout_usd` param which we capture for analytics
   // (postbackData) but must NOT use for the credit amount — a tampered
@@ -1649,6 +1640,21 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
   const rawValue = Number(value);
   if (!isFinite(rawValue)) {
     res.status(400).type("text/plain").send("BAD_PAYOUT");
+    return;
+  }
+
+  // PubScale signature format (per official docs):
+  //   MD5( secret_key + "." + user_id + "." + (int)value + "." + token )
+  // The value is truncated to integer (Math.trunc) before hashing — this
+  // matches PHP's (int) cast and keeps the sign for chargebacks.
+  const intValue = Math.trunc(rawValue);
+  const template = `${secretKey}.${userId}.${intValue}.${token}`;
+  const expected = createHash("md5").update(template).digest("hex");
+  const sigBuf = Buffer.from(sigParam.toLowerCase(), "utf8");
+  const expBuf = Buffer.from(expected.toLowerCase(), "utf8");
+  if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
+    logger.warn({ userId, token, expected, sigParam }, "PubScale postback signature mismatch");
+    res.status(401).type("text/plain").send("BAD_SIG");
     return;
   }
   const isChargeback = rawValue < 0;
