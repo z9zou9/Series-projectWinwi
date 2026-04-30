@@ -1824,20 +1824,43 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
     }
   }
 
+  // Custom code: admin can specify exact letters/numbers (e.g. "WASSIM123")
+  const rawCustomCode = String(req.body.customCode ?? "").trim().toUpperCase().replace(/\s/g, "");
+  const customCode = rawCustomCode.length > 0 ? rawCustomCode : null;
+
+  if (customCode !== null) {
+    if (!/^[A-Z0-9]{3,16}$/.test(customCode)) {
+      res.status(400).json({ error: "Custom code must be 3–16 letters and numbers only (A–Z, 0–9)" });
+      return;
+    }
+    if (quantity > 1) {
+      res.status(400).json({ error: "When using a custom code, quantity must be 1" });
+      return;
+    }
+  }
+
   const codes: string[] = [];
   const existingCodes = new Set(
     (await db.select({ code: couponsTable.code }).from(couponsTable)).map(r => r.code)
   );
 
-  for (let i = 0; i < quantity; i++) {
-    let code: string;
-    let attempts = 0;
-    do {
-      code = generateCouponCode();
-      attempts++;
-    } while (existingCodes.has(code) && attempts < 100);
-    existingCodes.add(code);
-    codes.push(code);
+  if (customCode !== null) {
+    if (existingCodes.has(customCode)) {
+      res.status(409).json({ error: `Code "${customCode}" already exists. Choose a different code.` });
+      return;
+    }
+    codes.push(customCode);
+  } else {
+    for (let i = 0; i < quantity; i++) {
+      let code: string;
+      let attempts = 0;
+      do {
+        code = generateCouponCode();
+        attempts++;
+      } while (existingCodes.has(code) && attempts < 100);
+      existingCodes.add(code);
+      codes.push(code);
+    }
   }
 
   const rows = codes.map(code => ({

@@ -61,7 +61,7 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
     req.headers["x-forwarded-for"] ?? req.headers["cf-connecting-ip"] ?? req.socket?.remoteAddress ?? req.ip ?? ""
   ).split(",")[0].trim().replace(/^::ffff:/, "") || "unknown";
 
-  if (!rawCode || rawCode.length < 10 || rawCode.length > 16) {
+  if (!rawCode || rawCode.length < 3 || rawCode.length > 16) {
     res.status(400).json({ error: "Invalid coupon code format" });
     return;
   }

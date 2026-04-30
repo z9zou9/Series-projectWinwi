@@ -97,6 +97,7 @@ function formatExpiry(expiresAt: string | null): string {
 export default function AdminCoupons() {
   const [quantity, setQuantity] = useState("10");
   const [amountUsd, setAmountUsd] = useState("1.00");
+  const [customCode, setCustomCode] = useState("");
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [genSuccess, setGenSuccess] = useState<string | null>(null);
@@ -105,6 +106,7 @@ export default function AdminCoupons() {
 
   // Level Boost coupon state
   const [boostQty, setBoostQty] = useState("1");
+  const [boostCustomCode, setBoostCustomCode] = useState("");
   const [boostMaxUses, setBoostMaxUses] = useState("500");
   const [boostExpiry, setBoostExpiry] = useState("lifetime");
   const [boostGenerating, setBoostGenerating] = useState(false);
@@ -181,9 +183,14 @@ export default function AdminCoupons() {
 
   const handleBoostGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedCustom = boostCustomCode.trim().toUpperCase().replace(/\s/g, "");
     const qty = parseInt(boostQty);
     const maxUses = parseInt(boostMaxUses);
-    if (isNaN(qty) || qty < 1 || qty > 500) {
+    if (trimmedCustom.length > 0 && !/^[A-Z0-9]{3,16}$/.test(trimmedCustom)) {
+      setBoostError("Custom code must be 3–16 letters/numbers only (e.g. WASSIM123)");
+      return;
+    }
+    if (!trimmedCustom && (isNaN(qty) || qty < 1 || qty > 500)) {
       setBoostError("Quantity must be 1–500");
       return;
     }
@@ -201,10 +208,11 @@ export default function AdminCoupons() {
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          quantity: qty,
+          quantity: trimmedCustom ? 1 : qty,
           couponType: "level_boost",
           maxUses,
           expiresAt: expiryToDate(boostExpiry),
+          ...(trimmedCustom ? { customCode: trimmedCustom } : {}),
         }),
       });
       const data = await res.json();
@@ -222,9 +230,14 @@ export default function AdminCoupons() {
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedCustom = customCode.trim().toUpperCase().replace(/\s/g, "");
     const qty = parseInt(quantity);
     const amt = parseFloat(amountUsd);
-    if (isNaN(qty) || qty < 1 || qty > 500) {
+    if (trimmedCustom.length > 0 && !/^[A-Z0-9]{3,16}$/.test(trimmedCustom)) {
+      setGenError("Custom code must be 3–16 letters/numbers only (e.g. PROMO10)");
+      return;
+    }
+    if (!trimmedCustom && (isNaN(qty) || qty < 1 || qty > 500)) {
       setGenError("Quantity must be 1–500");
       return;
     }
@@ -241,7 +254,11 @@ export default function AdminCoupons() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ quantity: qty, amountUsd: amt }),
+        body: JSON.stringify({
+          quantity: trimmedCustom ? 1 : qty,
+          amountUsd: amt,
+          ...(trimmedCustom ? { customCode: trimmedCustom } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed to generate");
@@ -358,40 +375,57 @@ export default function AdminCoupons() {
           <h2 className="text-base font-semibold text-white mb-4 flex items-center gap-2">
             <Plus className="w-4 h-4 text-emerald-400" /> Generate Balance Coupons
           </h2>
-          <form onSubmit={handleGenerate} className="flex flex-wrap gap-4 items-end">
-            <div className="flex-1 min-w-[140px]">
-              <label className="block text-xs text-gray-400 mb-1.5">Quantity (max 500)</label>
-              <input
-                type="number"
-                value={quantity}
-                onChange={e => setQuantity(e.target.value)}
-                min={1}
-                max={500}
-                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30"
-              />
-            </div>
-            <div className="flex-1 min-w-[160px]">
-              <label className="block text-xs text-gray-400 mb-1.5">Amount per Coupon (USD)</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
+          <form onSubmit={handleGenerate} className="space-y-4">
+            <div className="flex flex-wrap gap-4 items-end">
+              <div className="flex-1 min-w-[140px]">
+                <label className="block text-xs text-gray-400 mb-1.5">Quantity (max 500)</label>
                 <input
                   type="number"
-                  value={amountUsd}
-                  onChange={e => setAmountUsd(e.target.value)}
-                  min={0.01}
-                  max={1000}
-                  step={0.01}
-                  className="w-full bg-white/5 border border-white/10 rounded-lg pl-7 pr-3 py-2 text-white text-sm focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30"
+                  value={quantity}
+                  onChange={e => setQuantity(e.target.value)}
+                  min={1}
+                  max={500}
+                  disabled={customCode.trim().length > 0}
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30 disabled:opacity-40"
                 />
               </div>
+              <div className="flex-1 min-w-[160px]">
+                <label className="block text-xs text-gray-400 mb-1.5">Amount per Coupon (USD)</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
+                  <input
+                    type="number"
+                    value={amountUsd}
+                    onChange={e => setAmountUsd(e.target.value)}
+                    min={0.01}
+                    max={1000}
+                    step={0.01}
+                    className="w-full bg-white/5 border border-white/10 rounded-lg pl-7 pr-3 py-2 text-white text-sm focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={generating}
+                className="px-5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {generating ? "Generating…" : "Generate"}
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={generating}
-              className="px-5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {generating ? "Generating…" : "Generate"}
-            </button>
+            <div className="flex flex-wrap items-end gap-4 pt-1 border-t border-white/5">
+              <div className="flex-1 min-w-[200px]">
+                <label className="block text-xs text-gray-400 mb-1.5">Custom Code <span className="text-gray-600">(optional — leave blank to auto-generate)</span></label>
+                <input
+                  type="text"
+                  value={customCode}
+                  onChange={e => setCustomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+                  maxLength={16}
+                  placeholder="e.g. PROMO10"
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white font-mono text-sm tracking-wider focus:outline-none focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/30 placeholder:text-gray-600 placeholder:font-sans placeholder:tracking-normal"
+                />
+                <p className="text-xs text-gray-600 mt-1">Letters and numbers only · 3–16 chars · forces quantity to 1</p>
+              </div>
+            </div>
           </form>
 
           {genError && (
@@ -458,56 +492,75 @@ export default function AdminCoupons() {
             ⚡ Multi-use codes: set how many total redemptions are allowed and when the code expires. Each user can only redeem the same code once.
           </div>
 
-          <form onSubmit={handleBoostGenerate} className="flex flex-wrap gap-4 items-end">
-            <div className="min-w-[130px]">
-              <label className="block text-xs text-yellow-400/70 mb-1.5">Codes to Create</label>
-              <input
-                type="number"
-                value={boostQty}
-                onChange={e => setBoostQty(e.target.value)}
-                min={1}
-                max={500}
-                className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25"
-              />
-            </div>
-            <div className="min-w-[160px]">
-              <label className="block text-xs text-yellow-400/70 mb-1.5 flex items-center gap-1">
-                <Infinity className="w-3.5 h-3.5" /> Max Uses per Code
-              </label>
-              <input
-                type="number"
-                value={boostMaxUses}
-                onChange={e => setBoostMaxUses(e.target.value)}
-                min={1}
-                max={100000}
-                placeholder="e.g. 500"
-                className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25"
-              />
-              <p className="text-xs text-yellow-500/50 mt-1">How many users can redeem this code</p>
-            </div>
-            <div className="min-w-[140px]">
-              <label className="block text-xs text-yellow-400/70 mb-1.5 flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5" /> Valid For
-              </label>
-              <select
-                value={boostExpiry}
-                onChange={e => setBoostExpiry(e.target.value)}
-                className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25 [color-scheme:dark]"
+          <form onSubmit={handleBoostGenerate} className="space-y-4">
+            <div className="flex flex-wrap gap-4 items-end">
+              <div className="min-w-[130px]">
+                <label className="block text-xs text-yellow-400/70 mb-1.5">Codes to Create</label>
+                <input
+                  type="number"
+                  value={boostQty}
+                  onChange={e => setBoostQty(e.target.value)}
+                  min={1}
+                  max={500}
+                  disabled={boostCustomCode.trim().length > 0}
+                  className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25 disabled:opacity-40"
+                />
+              </div>
+              <div className="min-w-[160px]">
+                <label className="block text-xs text-yellow-400/70 mb-1.5 flex items-center gap-1">
+                  <Infinity className="w-3.5 h-3.5" /> Max Uses per Code
+                </label>
+                <input
+                  type="number"
+                  value={boostMaxUses}
+                  onChange={e => setBoostMaxUses(e.target.value)}
+                  min={1}
+                  max={100000}
+                  placeholder="e.g. 500"
+                  className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25"
+                />
+                <p className="text-xs text-yellow-500/50 mt-1">How many users can redeem this code</p>
+              </div>
+              <div className="min-w-[140px]">
+                <label className="block text-xs text-yellow-400/70 mb-1.5 flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5" /> Valid For
+                </label>
+                <select
+                  value={boostExpiry}
+                  onChange={e => setBoostExpiry(e.target.value)}
+                  className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25 [color-scheme:dark]"
+                >
+                  {EXPIRY_OPTIONS.map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={boostGenerating}
+                className="px-5 py-2 rounded-lg font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                style={{ background: "rgba(251,191,36,0.18)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.3)" }}
               >
-                {EXPIRY_OPTIONS.map(o => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
+                <Crown className="w-4 h-4" />
+                {boostGenerating ? "Generating…" : "Generate Boost Code"}
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={boostGenerating}
-              className="px-5 py-2 rounded-lg font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-              style={{ background: "rgba(251,191,36,0.18)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.3)" }}
-            >
-              <Crown className="w-4 h-4" />
-              {boostGenerating ? "Generating…" : "Generate Boost Code"}
-            </button>
+            <div className="flex flex-wrap items-end gap-4 pt-1 border-t border-yellow-500/10">
+              <div className="flex-1 min-w-[200px]">
+                <label className="block text-xs text-yellow-400/70 mb-1.5">
+                  Custom Code <span className="text-yellow-500/40">(optional — leave blank to auto-generate)</span>
+                </label>
+                <input
+                  type="text"
+                  value={boostCustomCode}
+                  onChange={e => setBoostCustomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+                  maxLength={16}
+                  placeholder="e.g. WASSIM123"
+                  className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white font-mono text-sm tracking-wider focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25 placeholder:text-yellow-900/80 placeholder:font-sans placeholder:tracking-normal"
+                />
+                <p className="text-xs text-yellow-500/40 mt-1">Letters and numbers only · 3–16 chars · forces quantity to 1</p>
+              </div>
+            </div>
           </form>
 
           {boostError && (
