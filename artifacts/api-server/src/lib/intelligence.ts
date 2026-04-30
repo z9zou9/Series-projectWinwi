@@ -312,9 +312,10 @@ async function collectUserSummaries(): Promise<UserActivitySummary[]> {
 
 // ─── 2. Batch Analysis ────────────────────────────────────────────────────────
 
-async function analyzeUsersBatch(summaries: UserActivitySummary[]): Promise<BatchResult[]> {
+async function analyzeUsersBatch(summaries: UserActivitySummary[]): Promise<{ results: BatchResult[]; aiSucceeded: boolean }> {
   const CHUNK = 15;
   const results: BatchResult[] = [];
+  let aiSucceeded = false;
 
   for (let i = 0; i < summaries.length; i += CHUNK) {
     const chunk = summaries.slice(i, i + CHUNK);
@@ -387,6 +388,7 @@ Return ONLY valid JSON array (no markdown):
         });
       }
 
+      aiSucceeded = true;
       logger.info({ chunk: Math.floor(i / CHUNK) + 1, users: chunk.length }, "Batch chunk analyzed by Gemini");
 
       if (i + CHUNK < summaries.length) {
@@ -410,7 +412,7 @@ Return ONLY valid JSON array (no markdown):
     }
   }
 
-  return results;
+  return { results, aiSucceeded };
 }
 
 // ─── 3. Smart Decision Engine ─────────────────────────────────────────────────
@@ -522,7 +524,17 @@ export async function runBatchAnalysis(): Promise<void> {
       return;
     }
 
-    const results = await analyzeUsersBatch(summaries);
+    const { results, aiSucceeded } = await analyzeUsersBatch(summaries);
+
+    // If Gemini wasn't available and every chunk fell back to rule-based,
+    // skip writing to the DB entirely — the fallback results are all "allow"
+    // with unchanged scores, so hundreds of DB writes would be wasted and
+    // risk exhausting the connection pool / OOM-killing the server.
+    if (!aiSucceeded) {
+      logger.warn({ users: summaries.length }, "AI batch analysis skipped DB writes — Gemini not configured, all chunks used rule-based fallback");
+      return;
+    }
+
     const { monitored, limited, suspended, banned, fraudFlagged } = await applyDecisions(results);
     const offersDisabled = await disableBadOffers();
 
