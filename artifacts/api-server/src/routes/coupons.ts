@@ -1,18 +1,9 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import { db, couponsTable, userProfilesTable, notificationsTable, usersTable } from "@workspace/db";
+import { db, couponsTable, userProfilesTable, notificationsTable, usersTable, couponRedemptionsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
-
-function generateCouponCode(length: number = 12): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let code = "";
-  for (let i = 0; i < length; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
-}
 
 async function sendAdminEmailNotification(couponCode: string, amountUsd: string, userEmail: string | null) {
   try {
@@ -88,15 +79,131 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
     return;
   }
 
+  const LEVEL_10_XP_USD = "0.2000";
+  const isLevelBoost = coupon.couponType === "level_boost";
+  const isMultiUse = coupon.maxUses !== null && coupon.maxUses > 1;
+
+  // ── Multi-use coupon path ──────────────────────────────────────────────────
+  if (isMultiUse) {
+    if (coupon.expiresAt && new Date() > coupon.expiresAt) {
+      res.status(410).json({ error: "This coupon has expired" });
+      return;
+    }
+
+    if (coupon.usedCount >= coupon.maxUses!) {
+      res.status(409).json({ error: "This coupon has reached its maximum number of uses" });
+      return;
+    }
+
+    let success = false;
+    await db.transaction(async (tx) => {
+      const [fresh] = await tx
+        .select()
+        .from(couponsTable)
+        .where(eq(couponsTable.code, rawCode))
+        .for("update");
+
+      if (!fresh || (fresh.maxUses !== null && fresh.usedCount >= fresh.maxUses)) {
+        throw new Error("MAX_USES_REACHED");
+      }
+
+      if (fresh.expiresAt && new Date() > fresh.expiresAt) {
+        throw new Error("EXPIRED");
+      }
+
+      const [alreadyUsed] = await tx
+        .select({ id: couponRedemptionsTable.id })
+        .from(couponRedemptionsTable)
+        .where(eq(couponRedemptionsTable.couponId, fresh.id))
+        .where(eq(couponRedemptionsTable.userId, userId));
+
+      if (alreadyUsed) {
+        throw new Error("ALREADY_USED_BY_USER");
+      }
+
+      const newCount = fresh.usedCount + 1;
+      const exhausted = fresh.maxUses !== null && newCount >= fresh.maxUses;
+      await tx.update(couponsTable).set({
+        usedCount: newCount,
+        isRedeemed: exhausted,
+        redeemedBy: exhausted ? userId : fresh.redeemedBy,
+        redeemedAt: exhausted ? new Date() : fresh.redeemedAt,
+        redeemedIp: exhausted ? clientIp : fresh.redeemedIp,
+      }).where(eq(couponsTable.id, fresh.id));
+
+      await tx.insert(couponRedemptionsTable).values({
+        couponId: fresh.id,
+        userId,
+        redeemedIp: clientIp,
+      });
+
+      if (isLevelBoost) {
+        await tx
+          .update(userProfilesTable)
+          .set({ totalEarned: sql`GREATEST(${userProfilesTable.totalEarned}, ${LEVEL_10_XP_USD}::numeric)` })
+          .where(eq(userProfilesTable.userId, userId));
+        await tx.insert(notificationsTable).values({
+          userId,
+          title: "👑 Level 10: Legend Unlocked!",
+          message: `You used a Level Boost coupon (${rawCode}) and have been elevated to Level 10: Legend! All rewards are now unlocked.`,
+          type: "reward",
+        });
+      } else {
+        await tx
+          .update(userProfilesTable)
+          .set({
+            balance: sql`${userProfilesTable.balance} + ${fresh.amountUsd}`,
+            totalEarned: sql`${userProfilesTable.totalEarned} + ${fresh.amountUsd}`,
+          })
+          .where(eq(userProfilesTable.userId, userId));
+        await tx.insert(notificationsTable).values({
+          userId,
+          title: "Coupon Redeemed",
+          message: `Your coupon ${rawCode} was redeemed for $${parseFloat(fresh.amountUsd).toFixed(2)}.`,
+          type: "reward",
+        });
+      }
+      success = true;
+    }).catch((err: Error) => {
+      if (err.message === "MAX_USES_REACHED") {
+        res.status(409).json({ error: "This coupon has reached its maximum number of uses" });
+      } else if (err.message === "EXPIRED") {
+        res.status(410).json({ error: "This coupon has expired" });
+      } else if (err.message === "ALREADY_USED_BY_USER") {
+        res.status(409).json({ error: "You have already used this coupon" });
+      } else {
+        logger.error({ err }, "Multi-use coupon redemption transaction failed");
+        res.status(500).json({ error: "Redemption failed. Please try again." });
+      }
+      throw err;
+    });
+
+    if (!success || res.headersSent) return;
+
+    const [user] = await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.id, userId));
+    if (isLevelBoost) {
+      sendAdminEmailNotification(rawCode, "Level 10 Boost (multi-use)", user?.email ?? null);
+      logger.info({ couponCode: rawCode, userId }, "Multi-use level boost coupon redeemed");
+      res.json({ success: true, amount: "0.00", couponType: "level_boost", message: "👑 You've been boosted to Level 10: Legend! All rewards are now unlocked." });
+    } else {
+      const amount = parseFloat(coupon.amountUsd).toFixed(2);
+      sendAdminEmailNotification(rawCode, amount, user?.email ?? null);
+      logger.info({ couponCode: rawCode, userId, amount }, "Multi-use coupon redeemed successfully");
+      res.json({ success: true, amount, couponType: "balance", message: `$${amount} has been added to your balance!` });
+    }
+    return;
+  }
+
+  // ── Single-use coupon path (original logic) ────────────────────────────────
   if (coupon.isRedeemed) {
     res.status(409).json({ error: "This coupon has already been used" });
     return;
   }
 
-  // The level threshold for Level 10 in USD (mirror of server/lib/userLevel.ts)
-  const LEVEL_10_XP_USD = "0.2000";
-
-  const isLevelBoost = coupon.couponType === "level_boost";
+  if (coupon.expiresAt && new Date() > coupon.expiresAt) {
+    res.status(410).json({ error: "This coupon has expired" });
+    return;
+  }
 
   await db.transaction(async (tx) => {
     const [fresh] = await tx
@@ -111,18 +218,14 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
 
     await tx
       .update(couponsTable)
-      .set({ isRedeemed: true, redeemedBy: userId, redeemedAt: new Date(), redeemedIp: clientIp })
+      .set({ isRedeemed: true, redeemedBy: userId, redeemedAt: new Date(), redeemedIp: clientIp, usedCount: 1 })
       .where(eq(couponsTable.id, fresh.id));
 
     if (fresh.couponType === "level_boost") {
-      // Boost totalEarned to Level 10 threshold (never decrease it)
       await tx
         .update(userProfilesTable)
-        .set({
-          totalEarned: sql`GREATEST(${userProfilesTable.totalEarned}, ${LEVEL_10_XP_USD}::numeric)`,
-        })
+        .set({ totalEarned: sql`GREATEST(${userProfilesTable.totalEarned}, ${LEVEL_10_XP_USD}::numeric)` })
         .where(eq(userProfilesTable.userId, userId));
-
       await tx.insert(notificationsTable).values({
         userId,
         title: "👑 Level 10: Legend Unlocked!",
@@ -137,7 +240,6 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
           totalEarned: sql`${userProfilesTable.totalEarned} + ${fresh.amountUsd}`,
         })
         .where(eq(userProfilesTable.userId, userId));
-
       await tx.insert(notificationsTable).values({
         userId,
         title: "Coupon Redeemed",
@@ -145,7 +247,7 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
         type: "reward",
       });
     }
-  }).catch((err) => {
+  }).catch((err: Error) => {
     if (err.message === "ALREADY_REDEEMED") {
       res.status(409).json({ error: "This coupon has already been used" });
     } else {

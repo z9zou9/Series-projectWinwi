@@ -17,6 +17,7 @@ import {
   aiBatchAnalysisTable,
   bannedWalletsTable,
   couponsTable,
+  couponRedemptionsTable,
   offerwallSessionsTable,
 } from "@workspace/db";
 import { eq, count, desc, and, sql, or, ilike, inArray, gte } from "drizzle-orm";
@@ -1796,6 +1797,22 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
   const rawType = String(req.body.couponType ?? "balance");
   const couponType = ["balance", "level_boost"].includes(rawType) ? rawType : "balance";
 
+  // Multi-use: null = single use (legacy), number = max uses
+  const rawMaxUses = req.body.maxUses;
+  let maxUses: number | null = null;
+  if (couponType === "level_boost" && rawMaxUses !== undefined && rawMaxUses !== null) {
+    const parsed = parseInt(String(rawMaxUses));
+    if (!isNaN(parsed) && parsed >= 1 && parsed <= 100000) maxUses = parsed;
+  }
+
+  // Expiry: null = never, otherwise a Date
+  let expiresAt: Date | null = null;
+  const rawExpiry = req.body.expiresAt;
+  if (rawExpiry) {
+    const d = new Date(rawExpiry);
+    if (!isNaN(d.getTime()) && d > new Date()) expiresAt = d;
+  }
+
   let amountUsd: number;
   if (couponType === "level_boost") {
     amountUsd = 0; // Level boost coupons grant XP not balance
@@ -1828,6 +1845,8 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
     amountUsd: amountUsd.toFixed(4),
     couponType,
     createdBy: adminUser.id,
+    maxUses,
+    expiresAt,
   }));
 
   const inserted = await db.insert(couponsTable).values(rows).returning();
@@ -1836,10 +1855,10 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
     adminId: adminUser.id,
     action: "generate_coupons",
     targetType: "coupon",
-    details: { quantity, amountUsd, couponType },
+    details: { quantity, amountUsd, couponType, maxUses, expiresAt },
   });
 
-  res.json({ success: true, count: inserted.length, couponType, coupons: inserted.map(c => ({ code: c.code, amountUsd: c.amountUsd, couponType: c.couponType })) });
+  res.json({ success: true, count: inserted.length, couponType, coupons: inserted.map(c => ({ code: c.code, amountUsd: c.amountUsd, couponType: c.couponType, maxUses: c.maxUses, expiresAt: c.expiresAt })) });
 });
 
 router.get("/admin/coupons/redemptions-by-ip", async (req: Request, res: Response) => {
@@ -1982,6 +2001,9 @@ router.get("/admin/coupons", async (req: Request, res: Response) => {
       redeemedIp: couponsTable.redeemedIp,
       createdAt: couponsTable.createdAt,
       redeemedByEmail: usersTable.email,
+      maxUses: couponsTable.maxUses,
+      usedCount: couponsTable.usedCount,
+      expiresAt: couponsTable.expiresAt,
     })
     .from(couponsTable)
     .leftJoin(usersTable, eq(usersTable.id, couponsTable.redeemedBy))
@@ -2039,6 +2061,56 @@ router.delete("/admin/coupons/:id", async (req: Request, res: Response) => {
   });
 
   res.json({ success: true });
+});
+
+router.patch("/admin/coupons/:id", async (req: Request, res: Response) => {
+  const adminUser = await requireAdmin(req, res);
+  if (!adminUser) return;
+
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  const [coupon] = await db.select().from(couponsTable).where(eq(couponsTable.id, id));
+  if (!coupon) { res.status(404).json({ error: "Coupon not found" }); return; }
+
+  const updates: Partial<typeof couponsTable.$inferInsert> = {};
+
+  if (req.body.maxUses !== undefined) {
+    if (req.body.maxUses === null) {
+      updates.maxUses = null;
+    } else {
+      const v = parseInt(String(req.body.maxUses));
+      if (isNaN(v) || v < 1 || v > 100000) { res.status(400).json({ error: "maxUses must be 1–100000" }); return; }
+      updates.maxUses = v;
+    }
+  }
+
+  if (req.body.expiresAt !== undefined) {
+    if (req.body.expiresAt === null) {
+      updates.expiresAt = null;
+    } else {
+      const d = new Date(req.body.expiresAt);
+      if (isNaN(d.getTime())) { res.status(400).json({ error: "Invalid expiresAt date" }); return; }
+      updates.expiresAt = d;
+    }
+  }
+
+  if (Object.keys(updates).length === 0) {
+    res.status(400).json({ error: "Nothing to update" });
+    return;
+  }
+
+  const [updated] = await db.update(couponsTable).set(updates).where(eq(couponsTable.id, id)).returning();
+
+  await db.insert(adminLogsTable).values({
+    adminId: adminUser.id,
+    action: "edit_coupon",
+    targetType: "coupon",
+    targetId: coupon.code,
+    details: updates,
+  });
+
+  res.json({ success: true, coupon: updated });
 });
 
 export default router;

@@ -307,12 +307,27 @@ export const couponsTable = pgTable("coupons", {
   redeemedIp: varchar("redeemed_ip", { length: 64 }),
   createdBy: varchar("created_by", { length: 255 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  maxUses: integer("max_uses"),
+  usedCount: integer("used_count").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
 }, (table) => [
   index("idx_coupons_code").on(table.code),
   index("idx_coupons_is_redeemed").on(table.isRedeemed),
 ]);
 
 export type Coupon = typeof couponsTable.$inferSelect;
+
+// ── Coupon Redemptions (tracks per-user redemptions for multi-use coupons) ────
+export const couponRedemptionsTable = pgTable("coupon_redemptions", {
+  id: serial("id").primaryKey(),
+  couponId: integer("coupon_id").notNull().references(() => couponsTable.id, { onDelete: "cascade" }),
+  userId: varchar("user_id", { length: 255 }).notNull().references(() => usersTable.id),
+  redeemedAt: timestamp("redeemed_at", { withTimezone: true }).notNull().defaultNow(),
+  redeemedIp: varchar("redeemed_ip", { length: 64 }),
+}, (table) => [
+  index("idx_coupon_redemptions_coupon_id").on(table.couponId),
+  index("idx_coupon_redemptions_user_id").on(table.userId),
+]);
 
 // ── Clans ──────────────────────────────────────────────────────────────────────
 export const clansTable = pgTable("clans", {

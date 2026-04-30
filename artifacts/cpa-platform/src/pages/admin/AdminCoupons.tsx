@@ -2,7 +2,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { useState, useEffect, useCallback } from "react";
 import {
   Ticket, Plus, Trash2, Copy, CheckCircle2, AlertCircle,
-  RotateCcw, Filter, Download, ChevronDown, ChevronRight, Globe, Calendar, Crown,
+  RotateCcw, Filter, Download, ChevronDown, ChevronRight, Globe, Calendar, Crown, Pencil, X, Infinity,
 } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL;
@@ -19,6 +19,9 @@ type Coupon = {
   redeemedAt: string | null;
   createdAt: string;
   userRedemptionCount: number;
+  maxUses: number | null;
+  usedCount: number;
+  expiresAt: string | null;
 };
 
 type IpGroupCoupon = {
@@ -66,6 +69,31 @@ function ipBadge(count: number): string {
   return "bg-white/5 text-gray-400";
 }
 
+const EXPIRY_OPTIONS = [
+  { label: "Lifetime", value: "lifetime" },
+  { label: "1 Day", value: "1" },
+  { label: "7 Days", value: "7" },
+  { label: "30 Days", value: "30" },
+  { label: "90 Days", value: "90" },
+  { label: "365 Days", value: "365" },
+];
+
+function expiryToDate(val: string): string | null {
+  if (val === "lifetime") return null;
+  const d = new Date();
+  d.setDate(d.getDate() + parseInt(val));
+  return d.toISOString();
+}
+
+function formatExpiry(expiresAt: string | null): string {
+  if (!expiresAt) return "Never";
+  const d = new Date(expiresAt);
+  const now = new Date();
+  if (d < now) return "Expired";
+  const diff = Math.ceil((d.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+  return `${diff}d left`;
+}
+
 export default function AdminCoupons() {
   const [quantity, setQuantity] = useState("10");
   const [amountUsd, setAmountUsd] = useState("1.00");
@@ -76,7 +104,9 @@ export default function AdminCoupons() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   // Level Boost coupon state
-  const [boostQty, setBoostQty] = useState("5");
+  const [boostQty, setBoostQty] = useState("1");
+  const [boostMaxUses, setBoostMaxUses] = useState("500");
+  const [boostExpiry, setBoostExpiry] = useState("lifetime");
   const [boostGenerating, setBoostGenerating] = useState(false);
   const [boostError, setBoostError] = useState<string | null>(null);
   const [boostSuccess, setBoostSuccess] = useState<string | null>(null);
@@ -89,6 +119,13 @@ export default function AdminCoupons() {
   const [listLoading, setListLoading] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
+  // Edit modal state
+  const [editCoupon, setEditCoupon] = useState<Coupon | null>(null);
+  const [editMaxUses, setEditMaxUses] = useState("");
+  const [editExpiry, setEditExpiry] = useState("lifetime");
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
   // Today's redemptions grouped by IP
   const [byIpDate, setByIpDate] = useState<string>(todayLocalIso());
   const [byIp, setByIp] = useState<RedemptionsByIp | null>(null);
@@ -98,8 +135,6 @@ export default function AdminCoupons() {
   const fetchByIp = useCallback(async () => {
     setByIpLoading(true);
     try {
-      // Send the selected day's boundaries in the admin's LOCAL timezone so the
-      // server returns the same calendar day the admin sees.
       const [y, m, d] = byIpDate.split("-").map(Number);
       const start = new Date(y, m - 1, d, 0, 0, 0, 0);
       const end = new Date(y, m - 1, d + 1, 0, 0, 0, 0);
@@ -147,8 +182,13 @@ export default function AdminCoupons() {
   const handleBoostGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     const qty = parseInt(boostQty);
+    const maxUses = parseInt(boostMaxUses);
     if (isNaN(qty) || qty < 1 || qty > 500) {
       setBoostError("Quantity must be 1–500");
+      return;
+    }
+    if (isNaN(maxUses) || maxUses < 1 || maxUses > 100000) {
+      setBoostError("Max uses must be 1–100,000");
       return;
     }
     setBoostGenerating(true);
@@ -160,11 +200,17 @@ export default function AdminCoupons() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ quantity: qty, couponType: "level_boost" }),
+        body: JSON.stringify({
+          quantity: qty,
+          couponType: "level_boost",
+          maxUses,
+          expiresAt: expiryToDate(boostExpiry),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed to generate");
-      setBoostSuccess(`Generated ${data.count} Level 10 Boost coupon${data.count !== 1 ? "s" : ""}`);
+      const expiryLabel = boostExpiry === "lifetime" ? "lifetime" : `${boostExpiry} days`;
+      setBoostSuccess(`Generated ${data.count} Level 10 Boost coupon${data.count !== 1 ? "s" : ""} · ${maxUses} uses each · valid ${expiryLabel}`);
       setBoostBatch((data.coupons ?? []).map((c: { code: string }) => c.code));
       fetchCoupons();
     } catch (err: unknown) {
@@ -202,8 +248,8 @@ export default function AdminCoupons() {
       setGenSuccess(`Generated ${data.count} coupon${data.count !== 1 ? "s" : ""} worth $${amt.toFixed(2)} each`);
       setLastBatch(data.coupons ?? []);
       fetchCoupons();
-    } catch (err: any) {
-      setGenError(err.message ?? "Unknown error");
+    } catch (err: unknown) {
+      setGenError(err instanceof Error ? err.message : "Unknown error");
     } finally {
       setGenerating(false);
     }
@@ -219,10 +265,56 @@ export default function AdminCoupons() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed");
       fetchCoupons();
-    } catch (err: any) {
-      alert(err.message);
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : "Error");
     } finally {
       setDeleteId(null);
+    }
+  };
+
+  const openEdit = (coupon: Coupon) => {
+    setEditCoupon(coupon);
+    setEditMaxUses(String(coupon.maxUses ?? 1));
+    if (!coupon.expiresAt) {
+      setEditExpiry("lifetime");
+    } else {
+      const diff = Math.ceil((new Date(coupon.expiresAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+      if (diff <= 1) setEditExpiry("1");
+      else if (diff <= 7) setEditExpiry("7");
+      else if (diff <= 30) setEditExpiry("30");
+      else if (diff <= 90) setEditExpiry("90");
+      else setEditExpiry("365");
+    }
+    setEditError(null);
+  };
+
+  const handleEditSave = async () => {
+    if (!editCoupon) return;
+    const maxUses = parseInt(editMaxUses);
+    if (isNaN(maxUses) || maxUses < 1 || maxUses > 100000) {
+      setEditError("Max uses must be 1–100,000");
+      return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      const res = await fetch(`${BASE}api/admin/coupons/${editCoupon.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          maxUses,
+          expiresAt: expiryToDate(editExpiry),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed");
+      setEditCoupon(null);
+      fetchCoupons();
+    } catch (err: unknown) {
+      setEditError(err instanceof Error ? err.message : "Failed to save");
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -261,10 +353,10 @@ export default function AdminCoupons() {
           </div>
         </div>
 
-        {/* Generate Form */}
+        {/* Generate Balance Coupons */}
         <div className="rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm p-6">
           <h2 className="text-base font-semibold text-white mb-4 flex items-center gap-2">
-            <Plus className="w-4 h-4 text-emerald-400" /> Generate Coupons
+            <Plus className="w-4 h-4 text-emerald-400" /> Generate Balance Coupons
           </h2>
           <form onSubmit={handleGenerate} className="flex flex-wrap gap-4 items-end">
             <div className="flex-1 min-w-[140px]">
@@ -347,7 +439,7 @@ export default function AdminCoupons() {
           )}
         </div>
 
-        {/* ── Level 10 Boost Coupons ── */}
+        {/* ── Level 10 Boost Coupons (Multi-Use) ── */}
         <div className="rounded-2xl border border-yellow-500/30 bg-yellow-500/5 backdrop-blur-sm p-6"
           style={{ boxShadow: "0 0 40px rgba(251,191,36,0.06)" }}>
           <div className="flex items-center gap-3 mb-1">
@@ -357,19 +449,18 @@ export default function AdminCoupons() {
             <div>
               <h2 className="text-base font-semibold text-yellow-300">Level 10 Boost Coupons</h2>
               <p className="text-xs text-yellow-500/70 mt-0.5">
-                When redeemed, instantly elevates the user to <strong className="text-yellow-400">Level 10: Legend</strong> — no balance is added.
+                Instantly elevates users to <strong className="text-yellow-400">Level 10: Legend</strong>. One code can be used by many users — each user can only use each code once.
               </p>
             </div>
           </div>
 
           <div className="mt-4 rounded-xl border border-yellow-500/20 bg-yellow-500/5 px-4 py-3 text-xs text-yellow-400/80 mb-5 leading-relaxed">
-            ⚠ These coupons grant XP directly to reach Level 10 without affecting the user's withdrawable balance.
-            Use them for special promotions, influencer partnerships, or VIP invites.
+            ⚡ Multi-use codes: set how many total redemptions are allowed and when the code expires. Each user can only redeem the same code once.
           </div>
 
           <form onSubmit={handleBoostGenerate} className="flex flex-wrap gap-4 items-end">
-            <div className="flex-1 min-w-[160px]">
-              <label className="block text-xs text-yellow-400/70 mb-1.5">Quantity (max 500)</label>
+            <div className="min-w-[130px]">
+              <label className="block text-xs text-yellow-400/70 mb-1.5">Codes to Create</label>
               <input
                 type="number"
                 value={boostQty}
@@ -379,6 +470,35 @@ export default function AdminCoupons() {
                 className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25"
               />
             </div>
+            <div className="min-w-[160px]">
+              <label className="block text-xs text-yellow-400/70 mb-1.5 flex items-center gap-1">
+                <Infinity className="w-3.5 h-3.5" /> Max Uses per Code
+              </label>
+              <input
+                type="number"
+                value={boostMaxUses}
+                onChange={e => setBoostMaxUses(e.target.value)}
+                min={1}
+                max={100000}
+                placeholder="e.g. 500"
+                className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25"
+              />
+              <p className="text-xs text-yellow-500/50 mt-1">How many users can redeem this code</p>
+            </div>
+            <div className="min-w-[140px]">
+              <label className="block text-xs text-yellow-400/70 mb-1.5 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5" /> Valid For
+              </label>
+              <select
+                value={boostExpiry}
+                onChange={e => setBoostExpiry(e.target.value)}
+                className="w-full bg-yellow-500/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25 [color-scheme:dark]"
+              >
+                {EXPIRY_OPTIONS.map(o => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </div>
             <button
               type="submit"
               disabled={boostGenerating}
@@ -386,7 +506,7 @@ export default function AdminCoupons() {
               style={{ background: "rgba(251,191,36,0.18)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.3)" }}
             >
               <Crown className="w-4 h-4" />
-              {boostGenerating ? "Generating…" : "Generate Boost Coupons"}
+              {boostGenerating ? "Generating…" : "Generate Boost Code"}
             </button>
           </form>
 
@@ -404,10 +524,10 @@ export default function AdminCoupons() {
                 {boostBatch.length > 0 && (
                   <div className="mt-3 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs text-yellow-400/60">Click a code to copy</span>
+                      <span className="text-xs text-yellow-400/60">Click a code to copy · share with users</span>
                       <button
                         onClick={() => {
-                          const csv = "Code,Type\n" + boostBatch.map(c => `${c},level_boost`).join("\n");
+                          const csv = "Code,Type,MaxUses,Expiry\n" + boostBatch.map(c => `${c},level_boost,${boostMaxUses},${boostExpiry}`).join("\n");
                           const blob = new Blob([csv], { type: "text/csv" });
                           const url = URL.createObjectURL(blob);
                           const a = document.createElement("a");
@@ -505,9 +625,7 @@ export default function AdminCoupons() {
                         ? <ChevronDown className="w-4 h-4 text-gray-500 shrink-0" />
                         : <ChevronRight className="w-4 h-4 text-gray-500 shrink-0" />
                       }
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-xs ${ipBadge(g.count)}`}
-                      >
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-xs ${ipBadge(g.count)}`}>
                         {g.ip}
                       </span>
                       <span className={`text-xs font-medium ${ipColor(g.count)}`}>
@@ -617,7 +735,8 @@ export default function AdminCoupons() {
                   <tr className="border-b border-white/10 text-left">
                     <th className="px-4 py-3 text-xs text-gray-400 font-medium">Code</th>
                     <th className="px-4 py-3 text-xs text-gray-400 font-medium">Amount</th>
-                    <th className="px-4 py-3 text-xs text-gray-400 font-medium">Status</th>
+                    <th className="px-4 py-3 text-xs text-gray-400 font-medium">Status / Uses</th>
+                    <th className="px-4 py-3 text-xs text-gray-400 font-medium">Expires</th>
                     <th className="px-4 py-3 text-xs text-gray-400 font-medium">Redeemed By</th>
                     <th className="px-4 py-3 text-xs text-gray-400 font-medium">IP Address</th>
                     <th className="px-4 py-3 text-xs text-gray-400 font-medium">Created</th>
@@ -625,89 +744,137 @@ export default function AdminCoupons() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {coupons.map(c => (
-                    <tr key={c.id} className="hover:bg-white/3 transition-colors">
-                      <td className="px-4 py-3">
-                        <button
-                          onClick={() => copyCode(c.code)}
-                          className="flex items-center gap-1.5 font-mono text-xs text-white hover:text-violet-400 transition-colors"
-                        >
-                          {c.code}
-                          {copiedCode === c.code
-                            ? <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                            : <Copy className="w-3 h-3 text-gray-600" />
-                          }
-                        </button>
-                      </td>
-                      <td className="px-4 py-3">
-                        {c.couponType === "level_boost" ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold"
-                            style={{ background: "rgba(251,191,36,0.12)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.28)" }}>
-                            <Crown className="w-3 h-3" /> Level 10
-                          </span>
-                        ) : (
-                          <span className="text-emerald-400 font-medium">${parseFloat(c.amountUsd).toFixed(2)}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {c.isRedeemed ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-xs">
-                            <CheckCircle2 className="w-3 h-3" /> Redeemed
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-xs">
-                            Unused
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-gray-400">
-                        {c.isRedeemed ? (
-                          <>
-                            <div className="font-medium text-gray-300">
-                              {c.redeemedByEmail ?? c.redeemedBy?.slice(0, 10) + "…"}
-                            </div>
-                            {c.redeemedAt && (
-                              <div className="text-gray-600 mt-0.5">{new Date(c.redeemedAt).toLocaleDateString()}</div>
-                            )}
-                          </>
-                        ) : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-xs">
-                        {c.redeemedIp ? (
-                          <div className="flex flex-col gap-1">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-xs w-fit ${ipBadge(c.userRedemptionCount)}`}
-                              title={`This user has redeemed ${c.userRedemptionCount} coupon${c.userRedemptionCount !== 1 ? "s" : ""}`}
-                            >
-                              {c.redeemedIp}
+                  {coupons.map(c => {
+                    const isMultiUse = c.maxUses !== null && c.maxUses > 1;
+                    const usePct = isMultiUse ? Math.min(100, (c.usedCount / c.maxUses!) * 100) : (c.isRedeemed ? 100 : 0);
+                    const isExpired = c.expiresAt ? new Date(c.expiresAt) < new Date() : false;
+                    return (
+                      <tr key={c.id} className="hover:bg-white/3 transition-colors">
+                        <td className="px-4 py-3">
+                          <button
+                            onClick={() => copyCode(c.code)}
+                            className="flex items-center gap-1.5 font-mono text-xs text-white hover:text-violet-400 transition-colors"
+                          >
+                            {c.code}
+                            {copiedCode === c.code
+                              ? <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                              : <Copy className="w-3 h-3 text-gray-600" />
+                            }
+                          </button>
+                        </td>
+                        <td className="px-4 py-3">
+                          {c.couponType === "level_boost" ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold"
+                              style={{ background: "rgba(251,191,36,0.12)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.28)" }}>
+                              <Crown className="w-3 h-3" /> Level 10
                             </span>
-                            {c.userRedemptionCount >= 2 && (
-                              <span className={`text-xs ${ipColor(c.userRedemptionCount)}`}>
-                                {c.userRedemptionCount}× redeemed
+                          ) : (
+                            <span className="text-emerald-400 font-medium">${parseFloat(c.amountUsd).toFixed(2)}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isMultiUse ? (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`text-xs font-medium ${isExpired ? "text-rose-400" : c.usedCount >= c.maxUses! ? "text-rose-400" : "text-yellow-400"}`}>
+                                  {c.usedCount}/{c.maxUses} uses
+                                </span>
+                                {c.usedCount >= c.maxUses! && (
+                                  <span className="px-1.5 py-0.5 rounded text-xs bg-rose-500/15 text-rose-400">Full</span>
+                                )}
+                              </div>
+                              <div className="w-full bg-white/10 rounded-full h-1.5">
+                                <div
+                                  className={`h-1.5 rounded-full transition-all ${usePct >= 100 ? "bg-rose-500" : "bg-yellow-400"}`}
+                                  style={{ width: `${usePct}%` }}
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            c.isRedeemed ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-xs">
+                                <CheckCircle2 className="w-3 h-3" /> Redeemed
                               </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-xs">
+                                Unused
+                              </span>
+                            )
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {c.expiresAt ? (
+                            <span className={isExpired ? "text-rose-400" : "text-gray-400"}>
+                              {formatExpiry(c.expiresAt)}
+                            </span>
+                          ) : (
+                            <span className="text-gray-600 flex items-center gap-1">
+                              <Infinity className="w-3 h-3" /> Never
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-gray-400">
+                          {c.isRedeemed && !isMultiUse ? (
+                            <>
+                              <div className="font-medium text-gray-300">
+                                {c.redeemedByEmail ?? (c.redeemedBy ? c.redeemedBy.slice(0, 10) + "…" : "—")}
+                              </div>
+                              {c.redeemedAt && (
+                                <div className="text-gray-600 mt-0.5">{new Date(c.redeemedAt).toLocaleDateString()}</div>
+                              )}
+                            </>
+                          ) : isMultiUse ? (
+                            <span className="text-gray-600">{c.usedCount} user{c.usedCount !== 1 ? "s" : ""}</span>
+                          ) : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {c.redeemedIp && !isMultiUse ? (
+                            <div className="flex flex-col gap-1">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-xs w-fit ${ipBadge(c.userRedemptionCount)}`}
+                                title={`This user has redeemed ${c.userRedemptionCount} coupon${c.userRedemptionCount !== 1 ? "s" : ""}`}
+                              >
+                                {c.redeemedIp}
+                              </span>
+                              {c.userRedemptionCount >= 2 && (
+                                <span className={`text-xs ${ipColor(c.userRedemptionCount)}`}>
+                                  {c.userRedemptionCount}× redeemed
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-gray-600">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-gray-500">
+                          {new Date(c.createdAt).toLocaleDateString()}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1">
+                            {isMultiUse && (
+                              <button
+                                onClick={() => openEdit(c)}
+                                className="p-1.5 rounded-lg text-gray-600 hover:text-yellow-400 hover:bg-yellow-500/10 transition-colors"
+                                title="Edit uses / expiry"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {!c.isRedeemed && (
+                              <button
+                                onClick={() => handleDelete(c.id)}
+                                disabled={deleteId === c.id}
+                                className="p-1.5 rounded-lg text-gray-600 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
+                                title="Delete coupon"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             )}
                           </div>
-                        ) : (
-                          <span className="text-gray-600">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-gray-500">
-                        {new Date(c.createdAt).toLocaleDateString()}
-                      </td>
-                      <td className="px-4 py-3">
-                        {!c.isRedeemed && (
-                          <button
-                            onClick={() => handleDelete(c.id)}
-                            disabled={deleteId === c.id}
-                            className="p-1.5 rounded-lg text-gray-600 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40"
-                            title="Delete coupon"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -734,6 +901,82 @@ export default function AdminCoupons() {
           )}
         </div>
       </div>
+
+      {/* ── Edit Coupon Modal ── */}
+      {editCoupon && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-yellow-500/30 bg-[#1a1a2e] shadow-xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <Crown className="w-5 h-5 text-yellow-400" />
+                <h3 className="text-base font-semibold text-white">Edit Boost Coupon</h3>
+              </div>
+              <button onClick={() => setEditCoupon(null)} className="p-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-white/10 transition-colors">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mb-4 px-3 py-2 rounded-lg bg-white/5 border border-white/10 font-mono text-sm text-yellow-300 text-center tracking-widest">
+              {editCoupon.code}
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs text-yellow-400/70 mb-1.5 flex items-center gap-1">
+                  <Infinity className="w-3.5 h-3.5" /> Max Total Uses
+                </label>
+                <input
+                  type="number"
+                  value={editMaxUses}
+                  onChange={e => setEditMaxUses(e.target.value)}
+                  min={editCoupon.usedCount || 1}
+                  max={100000}
+                  className="w-full bg-white/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 focus:ring-1 focus:ring-yellow-500/25"
+                />
+                <p className="text-xs text-gray-500 mt-1">Currently used {editCoupon.usedCount} time{editCoupon.usedCount !== 1 ? "s" : ""}</p>
+              </div>
+
+              <div>
+                <label className="block text-xs text-yellow-400/70 mb-1.5 flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5" /> Valid For (from now)
+                </label>
+                <select
+                  value={editExpiry}
+                  onChange={e => setEditExpiry(e.target.value)}
+                  className="w-full bg-white/5 border border-yellow-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500/60 [color-scheme:dark]"
+                >
+                  {EXPIRY_OPTIONS.map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {editError && (
+              <div className="mt-3 flex items-center gap-2 text-red-400 text-xs">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {editError}
+              </div>
+            )}
+
+            <div className="flex gap-3 mt-5">
+              <button
+                onClick={() => setEditCoupon(null)}
+                className="flex-1 px-4 py-2 rounded-lg bg-white/5 text-gray-400 hover:text-white text-sm transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleEditSave}
+                disabled={editSaving}
+                className="flex-1 px-4 py-2 rounded-lg font-medium text-sm transition-colors disabled:opacity-50"
+                style={{ background: "rgba(251,191,36,0.18)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.3)" }}
+              >
+                {editSaving ? "Saving…" : "Save Changes"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppLayout>
   );
 }
