@@ -13,4 +13,8 @@ export const WithdrawalMethod = {
   paypal: "paypal",
   crypto_usdt_trc20: "crypto_usdt_trc20",
   crypto_usdt_bep20: "crypto_usdt_bep20",
+  binance: "binance",
+  cwallet: "cwallet",
+  visa_gift_card: "visa_gift_card",
+  vodafone_cash: "vodafone_cash",
 } as const;

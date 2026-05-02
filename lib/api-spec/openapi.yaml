@@ -1193,7 +1193,7 @@ components:
           type: number
         method:
           type: string
-          enum: [paypal, crypto_usdt_trc20, crypto_usdt_bep20]
+          enum: [paypal, crypto_usdt_trc20, crypto_usdt_bep20, binance, cwallet, visa_gift_card, vodafone_cash]
         address:
           type: string
         status:
@@ -1228,7 +1228,7 @@ components:
           minimum: 5
         method:
           type: string
-          enum: [paypal, crypto_usdt_trc20, crypto_usdt_bep20]
+          enum: [paypal, crypto_usdt_trc20, crypto_usdt_bep20, binance, cwallet, visa_gift_card, vodafone_cash]
         address:
           type: string
           minLength: 1
@@ -1413,7 +1413,7 @@ components:
           type: number
         method:
           type: string
-          enum: [paypal, crypto_usdt_trc20, crypto_usdt_bep20]
+          enum: [paypal, crypto_usdt_trc20, crypto_usdt_bep20, binance, cwallet, visa_gift_card, vodafone_cash]
         address:
           type: string
         status:

@@ -15,6 +15,7 @@ const METHOD_MINIMUMS: Record<string, number> = {
   binance: 0.10,
   cwallet: 0.10,
   visa_gift_card: 1,
+  vodafone_cash: 1,
 };
 
 async function getWithdrawalFeePct(): Promise<number> {

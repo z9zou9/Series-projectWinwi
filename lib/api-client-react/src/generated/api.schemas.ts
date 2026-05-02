@@ -179,6 +179,10 @@ export const WithdrawalMethod = {
   paypal: "paypal",
   crypto_usdt_trc20: "crypto_usdt_trc20",
   crypto_usdt_bep20: "crypto_usdt_bep20",
+  binance: "binance",
+  cwallet: "cwallet",
+  visa_gift_card: "visa_gift_card",
+  vodafone_cash: "vodafone_cash",
 } as const;
 
 export type WithdrawalStatus =
@@ -215,6 +219,10 @@ export const CreateWithdrawalRequestMethod = {
   paypal: "paypal",
   crypto_usdt_trc20: "crypto_usdt_trc20",
   crypto_usdt_bep20: "crypto_usdt_bep20",
+  binance: "binance",
+  cwallet: "cwallet",
+  visa_gift_card: "visa_gift_card",
+  vodafone_cash: "vodafone_cash",
 } as const;
 
 export interface CreateWithdrawalRequest {
@@ -383,6 +391,10 @@ export const AdminWithdrawalItemMethod = {
   paypal: "paypal",
   crypto_usdt_trc20: "crypto_usdt_trc20",
   crypto_usdt_bep20: "crypto_usdt_bep20",
+  binance: "binance",
+  cwallet: "cwallet",
+  visa_gift_card: "visa_gift_card",
+  vodafone_cash: "vodafone_cash",
 } as const;
 
 export type AdminWithdrawalItemStatus =

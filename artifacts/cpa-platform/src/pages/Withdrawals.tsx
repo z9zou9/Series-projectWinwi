@@ -9,7 +9,7 @@ import { toPoints } from "@/lib/points";
 
 const BASE = import.meta.env.BASE_URL;
 
-type Method = "binance" | "cwallet" | "crypto_usdt_trc20" | "crypto_usdt_bep20" | "paypal" | "visa_gift_card";
+type Method = "binance" | "cwallet" | "crypto_usdt_trc20" | "crypto_usdt_bep20" | "paypal" | "visa_gift_card" | "vodafone_cash";
 
 type MethodConfig = {
   id: Method;
@@ -54,6 +54,10 @@ const METHODS: MethodConfig[] = [
   {
     id: "visa_gift_card", name: "Visa Gift Card", label: "Delivery Email", placeholder: "name@example.com", min: 1.00,
     logo: <img src={`${BASE}logos/visa.jpg`} alt="Visa" className="w-full h-full object-contain p-1" />,
+  },
+  {
+    id: "vodafone_cash", name: "Vodafone Cash", label: "Vodafone Cash Phone Number", placeholder: "01XXXXXXXXX", min: 1.00,
+    logo: <img src={`${BASE}logos/vodafone.png`} alt="Vodafone Cash" className="w-full h-full object-contain p-1" />,
   },
 ];
 
