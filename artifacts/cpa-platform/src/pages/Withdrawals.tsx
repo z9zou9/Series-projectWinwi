@@ -24,15 +24,15 @@ const VISA_PRESETS = [1, 5, 10, 15];
 
 const METHODS: MethodConfig[] = [
   {
-    id: "binance", name: "Binance", label: "Binance Pay ID / Email", placeholder: "Binance ID or email", min: 0.10,
+    id: "binance", name: "Binance", label: "Binance Pay ID / Email", placeholder: "Binance ID or email", min: 0.30,
     logo: <img src={`${BASE}logos/binance.png`} alt="Binance" className="w-full h-full object-cover" />,
   },
   {
-    id: "cwallet", name: "CWallet", label: "CWallet Address / ID", placeholder: "CWallet ID", min: 0.10,
+    id: "cwallet", name: "CWallet", label: "CWallet Address / ID", placeholder: "CWallet ID", min: 0.30,
     logo: <img src={`${BASE}logos/cwallet.png`} alt="CWallet" className="w-full h-full object-cover" />,
   },
   {
-    id: "crypto_usdt_trc20", name: "USDT TRC20", label: "TRC20 Wallet Address", placeholder: "T...", min: 1.00,
+    id: "crypto_usdt_trc20", name: "USDT TRC20", label: "TRC20 Wallet Address", placeholder: "T...", min: 0.30,
     logo: (
       <div className="w-full h-full flex items-center justify-center text-[9px] font-bold text-white leading-tight" style={{ background: "#26a17b" }}>
         USDT<br />TRC
@@ -52,11 +52,11 @@ const METHODS: MethodConfig[] = [
     logo: <img src={`${BASE}logos/paypal.jpg`} alt="PayPal" className="w-full h-full object-cover" />,
   },
   {
-    id: "visa_gift_card", name: "Visa Gift Card", label: "Delivery Email", placeholder: "name@example.com", min: 1.00,
+    id: "visa_gift_card", name: "Visa Gift Card", label: "Delivery Email", placeholder: "name@example.com", min: 0.30,
     logo: <img src={`${BASE}logos/visa.jpg`} alt="Visa" className="w-full h-full object-contain p-1" />,
   },
   {
-    id: "vodafone_cash", name: "Vodafone Cash", label: "Vodafone Cash Phone Number", placeholder: "01XXXXXXXXX", min: 1.00,
+    id: "vodafone_cash", name: "Vodafone Cash", label: "Vodafone Cash Phone Number", placeholder: "01XXXXXXXXX", min: 0.30,
     logo: <img src={`${BASE}logos/vodafone.png`} alt="Vodafone Cash" className="w-full h-full object-contain p-1" />,
   },
 ];

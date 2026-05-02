@@ -10,12 +10,12 @@ const DAILY_LIMIT = 500;
 
 const METHOD_MINIMUMS: Record<string, number> = {
   paypal: 20,
-  crypto_usdt_trc20: 1,
+  crypto_usdt_trc20: 0.30,
   crypto_usdt_bep20: 5,
-  binance: 0.10,
-  cwallet: 0.10,
-  visa_gift_card: 1,
-  vodafone_cash: 1,
+  binance: 0.30,
+  cwallet: 0.30,
+  visa_gift_card: 0.30,
+  vodafone_cash: 0.30,
 };
 
 async function getWithdrawalFeePct(): Promise<number> {
