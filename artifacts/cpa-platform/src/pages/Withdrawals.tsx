@@ -21,6 +21,7 @@ type MethodConfig = {
 };
 
 const VISA_PRESETS = [1, 5, 10, 15];
+const VISA_FEE = 0.20;
 
 const METHODS: MethodConfig[] = [
   {
@@ -131,7 +132,7 @@ export default function Withdrawals() {
     setError(null);
 
     const numAmount = method === "visa_gift_card"
-      ? (visaPreset ?? 0)
+      ? (visaPreset ?? 0) + VISA_FEE
       : parseFloat(amount);
 
     if (isNaN(numAmount) || numAmount < minAmount) {
@@ -177,7 +178,7 @@ export default function Withdrawals() {
 
   const canSubmit = !createWithdrawal.isPending && (
     method === "visa_gift_card"
-      ? visaPreset !== null && availableBalance >= visaPreset
+      ? visaPreset !== null && availableBalance >= visaPreset + VISA_FEE
       : availableBalance >= minAmount
   );
 
@@ -320,7 +321,10 @@ export default function Withdrawals() {
                     transition={{ type: "spring", stiffness: 380, damping: 28 }}
                     className="space-y-3"
                   >
-                    <label className="text-sm font-semibold text-foreground">Select Amount</label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-sm font-semibold text-foreground">Select Card Value</label>
+                      <span className="text-xs text-muted-foreground">+${VISA_FEE.toFixed(2)} processing fee</span>
+                    </div>
                     <div className="grid grid-cols-4 gap-2">
                       {VISA_PRESETS.map(p => (
                         <motion.button
@@ -329,13 +333,14 @@ export default function Withdrawals() {
                           whileHover={{ scale: 1.06, y: -2 }}
                           whileTap={{ scale: 0.94 }}
                           onClick={() => setVisaPreset(p)}
-                          className={`py-3 rounded-xl border font-bold text-base transition-colors ${
+                          className={`py-2.5 px-1 rounded-xl border transition-colors flex flex-col items-center gap-0.5 ${
                             visaPreset === p
                               ? "bg-primary/10 border-primary text-primary shadow-[0_0_12px_rgba(16,185,129,0.25)]"
                               : "bg-background border-border text-muted-foreground hover:bg-secondary"
                           }`}
                         >
-                          ${p}
+                          <span className="font-bold text-base">${p}</span>
+                          <span className="text-[10px] opacity-60">costs ${(p + VISA_FEE).toFixed(2)}</span>
                         </motion.button>
                       ))}
                     </div>
