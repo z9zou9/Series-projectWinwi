@@ -2,13 +2,36 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import * as https from "https";
 import * as zlib from "zlib";
-import { db, offerwallSessionsTable, conversionsTable, userProfilesTable, usersTable } from "@workspace/db";
+import { db, offerwallSessionsTable, conversionsTable, userProfilesTable, usersTable, notificationsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { logger } from "../lib/logger";
 import { cfg } from "../lib/config.js";
 import { applyOfferwallRate, convertNetworkPayoutToUsd } from "../lib/offerwallRates.js";
 import { readOfferwallPartnerSettings } from "../lib/offerwallPartnerSettings.js";
 import { computeLevel, MIN_LEVEL_FOR_ADTOWALL } from "../lib/userLevel.js";
+import { sendPushToUser } from "./push.js";
+
+// Fire-and-forget: insert an in-app notification and send a push when an offer
+// is credited via any postback handler. Never throws — non-critical.
+async function notifyEarned(userId: string, netUsd: number, offerName: string): Promise<void> {
+  try {
+    await db.insert(notificationsTable).values({
+      userId,
+      title: "Offer Completed!",
+      message: `You earned $${netUsd.toFixed(2)} from completing "${offerName}"`,
+      type: "success",
+    });
+    sendPushToUser(userId, {
+      title: "🎉 Offer Completed!",
+      body: `You earned $${netUsd.toFixed(2)} from "${offerName}" — keep it up!`,
+      icon: "/logos/winwi-logo.svg",
+      tag: "offer-completed",
+      url: "/dashboard",
+    }).catch(() => {});
+  } catch {
+    // Non-critical — don't fail the postback if notification insert fails.
+  }
+}
 
 // Returns the caller's current level if authenticated, or null.
 async function getCallerLevel(userId: string): Promise<number> {
@@ -743,6 +766,7 @@ router.get("/postback/adtowall", async (req: Request, res: Response) => {
 
     logger.info({ userId, transactionId, payoutUsd, offerName, credited },
       credited ? "AdToWall conversion credited" : "AdToWall postback duplicate (already credited)");
+    if (credited && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, transactionId }, "AdToWall postback failed");
@@ -874,6 +898,7 @@ router.post("/postback/offery", async (req: Request, res: Response) => {
       result.credited
         ? (isChargeback ? "Offery chargeback applied" : "Offery conversion credited")
         : "Offery postback duplicate (already processed)");
+    if (result.credited && !isChargeback && netUsd > 0) void notifyEarned(lookupUserId, netUsd, offerName);
     res.type("text/plain").send("ok");
   } catch (err) {
     logger.error({ err, subId, transId }, "Offery postback failed");
@@ -950,6 +975,7 @@ router.get("/postback/pixylabs", async (req: Request, res: Response) => {
 
     logger.info({ userId, txid, payoutUsd, eventName, offerName, credited },
       credited ? "Pixylabs conversion credited" : "Pixylabs postback duplicate (already credited)");
+    if (credited && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, txid }, "Pixylabs postback failed");
@@ -1053,6 +1079,7 @@ router.get("/postback/adswedmedia", async (req: Request, res: Response) => {
 
     logger.info({ subId, transId, payoutUsd, isChargeback, offerName, result },
       result === "dup" ? "AdSwedMedia postback duplicate" : "AdSwedMedia conversion processed");
+    if (result === "ok" && !isChargeback && netUsd > 0) void notifyEarned(subId, netUsd, offerName);
     res.type("text/plain").send(result === "dup" ? "DUP" : "OK");
   } catch (err) {
     logger.error({ err, subId, transId }, "AdSwedMedia postback failed");
@@ -1137,6 +1164,7 @@ router.get("/postback/ovnix", async (req: Request, res: Response) => {
 
     logger.info({ userId, txid, payoutUsd, isChargeback, offerName, result },
       result === "dup" ? "Ovnix postback duplicate" : "Ovnix conversion processed");
+    if (result === "ok" && !isChargeback && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, txid }, "Ovnix postback failed");
@@ -1237,6 +1265,7 @@ router.get("/postback/zadfly", async (req: Request, res: Response) => {
 
     logger.info({ userId, txid, payoutUsd, isChargeback, offerName, result },
       result === "dup" ? "Zadfly postback duplicate" : "Zadfly conversion processed");
+    if (result === "ok" && !isChargeback && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, txid }, "Zadfly postback failed");
@@ -1323,6 +1352,7 @@ router.get("/postback/taskwall", async (req: Request, res: Response) => {
 
     logger.info({ userId, txid, payoutUsd, offerName, result },
       result === "dup" ? "TaskWall postback duplicate" : "TaskWall conversion processed");
+    if (result === "ok" && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, txid }, "TaskWall postback failed");
@@ -1408,6 +1438,7 @@ router.get("/postback/upwall", async (req: Request, res: Response) => {
 
     logger.info({ userId, txid, payoutUsd, offerName, result },
       result === "dup" ? "UpWall postback duplicate" : "UpWall conversion processed");
+    if (result === "ok" && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, txid }, "UpWall postback failed");
@@ -1516,6 +1547,7 @@ router.get("/postback/playtime", async (req: Request, res: Response) => {
 
     logger.info({ userId, txid, payoutUsd, offerName, event, result },
       result === "dup" ? "Playtime postback duplicate" : "Playtime conversion processed");
+    if (result === "ok" && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, txid }, "Playtime postback failed");
@@ -1587,6 +1619,7 @@ router.get("/postback/clickwall", async (req: Request, res: Response) => {
 
     logger.info({ userId, txid, payoutUsd, offerName, result },
       result === "dup" ? "ClickWall postback duplicate" : "ClickWall conversion processed");
+    if (result === "ok" && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, txid }, "ClickWall postback failed");
@@ -1728,6 +1761,7 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
         : isChargeback
           ? "PubScale chargeback processed"
           : "PubScale conversion processed");
+    if (result === "ok" && !isChargeback && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, token }, "PubScale postback failed");
