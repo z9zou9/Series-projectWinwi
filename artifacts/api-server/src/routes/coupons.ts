@@ -5,6 +5,18 @@ import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
+type PrizeTier = { amount: number; chance: number };
+
+function pickRandomPrize(tiers: PrizeTier[]): number {
+  const total = tiers.reduce((s, t) => s + t.chance, 0);
+  let rand = Math.random() * total;
+  for (const tier of tiers) {
+    rand -= tier.chance;
+    if (rand <= 0) return tier.amount;
+  }
+  return tiers[tiers.length - 1].amount;
+}
+
 async function sendAdminEmailNotification(couponCode: string, amountUsd: string, userEmail: string | null) {
   try {
     const adminEmail = process.env.ADMIN_EMAIL ?? "admin@winwi.site";
@@ -81,7 +93,9 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
 
   const LEVEL_10_XP_USD = "0.2000";
   const isLevelBoost = coupon.couponType === "level_boost";
+  const isRandomBalance = coupon.couponType === "random_balance";
   const isMultiUse = coupon.maxUses !== null && coupon.maxUses > 1;
+  let randomWonAmount: number | null = null; // set inside tx for random_balance
 
   // ── Multi-use coupon path ──────────────────────────────────────────────────
   if (isMultiUse) {
@@ -148,6 +162,23 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
           message: `You used a Level Boost coupon (${rawCode}) and have been elevated to Level 10: Legend! All rewards are now unlocked.`,
           type: "reward",
         });
+      } else if (isRandomBalance) {
+        const tiers = fresh.prizeTiers as PrizeTier[] | null;
+        if (!tiers || tiers.length === 0) throw new Error("INVALID_PRIZE_TIERS");
+        randomWonAmount = pickRandomPrize(tiers);
+        await tx
+          .update(userProfilesTable)
+          .set({
+            balance: sql`${userProfilesTable.balance} + ${randomWonAmount}`,
+            totalEarned: sql`${userProfilesTable.totalEarned} + ${randomWonAmount}`,
+          })
+          .where(eq(userProfilesTable.userId, userId));
+        await tx.insert(notificationsTable).values({
+          userId,
+          title: "🎲 Mystery Coupon Revealed!",
+          message: `You redeemed mystery coupon ${rawCode} and won $${randomWonAmount.toFixed(2)}! The prize was added to your balance.`,
+          type: "reward",
+        });
       } else {
         await tx
           .update(userProfilesTable)
@@ -171,6 +202,8 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
         res.status(410).json({ error: "This coupon has expired" });
       } else if (err.message === "ALREADY_USED_BY_USER") {
         res.status(409).json({ error: "You have already used this coupon" });
+      } else if (err.message === "INVALID_PRIZE_TIERS") {
+        res.status(500).json({ error: "Coupon prize configuration is invalid. Contact support." });
       } else {
         logger.error({ err }, "Multi-use coupon redemption transaction failed");
         res.status(500).json({ error: "Redemption failed. Please try again." });
@@ -185,6 +218,18 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
       sendAdminEmailNotification(rawCode, "Level 10 Boost (multi-use)", user?.email ?? null);
       logger.info({ couponCode: rawCode, userId }, "Multi-use level boost coupon redeemed");
       res.json({ success: true, amount: "0.00", couponType: "level_boost", message: "👑 You've been boosted to Level 10: Legend! All rewards are now unlocked." });
+    } else if (isRandomBalance) {
+      const tiers = coupon.prizeTiers as PrizeTier[];
+      const wonAmount = randomWonAmount !== null ? randomWonAmount.toFixed(2) : "0.00";
+      sendAdminEmailNotification(rawCode, `mystery: $${wonAmount}`, user?.email ?? null);
+      logger.info({ couponCode: rawCode, userId, wonAmount }, "Mystery coupon (multi-use) redeemed");
+      res.json({
+        success: true,
+        amount: wonAmount,
+        couponType: "random_balance",
+        prizeTiers: tiers,
+        message: `🎲 You won $${wonAmount}! The prize has been added to your balance!`,
+      });
     } else {
       const amount = parseFloat(coupon.amountUsd).toFixed(2);
       sendAdminEmailNotification(rawCode, amount, user?.email ?? null);
@@ -232,6 +277,23 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
         message: `You used a Level Boost coupon (${rawCode}) and have been elevated to Level 10: Legend! All rewards are now unlocked.`,
         type: "reward",
       });
+    } else if (fresh.couponType === "random_balance") {
+      const tiers = fresh.prizeTiers as PrizeTier[] | null;
+      if (!tiers || tiers.length === 0) throw new Error("INVALID_PRIZE_TIERS");
+      randomWonAmount = pickRandomPrize(tiers);
+      await tx
+        .update(userProfilesTable)
+        .set({
+          balance: sql`${userProfilesTable.balance} + ${randomWonAmount}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${randomWonAmount}`,
+        })
+        .where(eq(userProfilesTable.userId, userId));
+      await tx.insert(notificationsTable).values({
+        userId,
+        title: "🎲 Mystery Coupon Revealed!",
+        message: `You redeemed mystery coupon ${rawCode} and won $${randomWonAmount.toFixed(2)}! The prize was added to your balance.`,
+        type: "reward",
+      });
     } else {
       await tx
         .update(userProfilesTable)
@@ -250,6 +312,8 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
   }).catch((err: Error) => {
     if (err.message === "ALREADY_REDEEMED") {
       res.status(409).json({ error: "This coupon has already been used" });
+    } else if (err.message === "INVALID_PRIZE_TIERS") {
+      res.status(500).json({ error: "Coupon prize configuration is invalid. Contact support." });
     } else {
       logger.error({ err }, "Coupon redemption transaction failed");
       res.status(500).json({ error: "Redemption failed. Please try again." });
@@ -265,6 +329,18 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
     sendAdminEmailNotification(rawCode, "Level 10 Boost", user?.email ?? null);
     logger.info({ couponCode: rawCode, userId }, "Level boost coupon redeemed");
     res.json({ success: true, amount: "0.00", couponType: "level_boost", message: "👑 You've been boosted to Level 10: Legend! All rewards are now unlocked." });
+  } else if (isRandomBalance) {
+    const tiers = coupon.prizeTiers as PrizeTier[];
+    const wonAmount = randomWonAmount !== null ? randomWonAmount.toFixed(2) : "0.00";
+    sendAdminEmailNotification(rawCode, `mystery: $${wonAmount}`, user?.email ?? null);
+    logger.info({ couponCode: rawCode, userId, wonAmount }, "Mystery coupon (single-use) redeemed");
+    res.json({
+      success: true,
+      amount: wonAmount,
+      couponType: "random_balance",
+      prizeTiers: tiers,
+      message: `🎲 You won $${wonAmount}! The prize has been added to your balance!`,
+    });
   } else {
     const amount = parseFloat(coupon.amountUsd).toFixed(2);
     sendAdminEmailNotification(rawCode, amount, user?.email ?? null);

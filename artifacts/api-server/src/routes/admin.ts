@@ -1795,12 +1795,12 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
 
   const quantity = Math.min(500, Math.max(1, parseInt(String(req.body.quantity ?? "1"))));
   const rawType = String(req.body.couponType ?? "balance");
-  const couponType = ["balance", "level_boost"].includes(rawType) ? rawType : "balance";
+  const couponType = ["balance", "level_boost", "random_balance"].includes(rawType) ? rawType : "balance";
 
   // Multi-use: null = single use (legacy), number = max uses
   const rawMaxUses = req.body.maxUses;
   let maxUses: number | null = null;
-  if (couponType === "level_boost" && rawMaxUses !== undefined && rawMaxUses !== null) {
+  if ((couponType === "level_boost" || couponType === "random_balance") && rawMaxUses !== undefined && rawMaxUses !== null) {
     const parsed = parseInt(String(rawMaxUses));
     if (!isNaN(parsed) && parsed >= 1 && parsed <= 100000) maxUses = parsed;
   }
@@ -1813,9 +1813,39 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
     if (!isNaN(d.getTime()) && d > new Date()) expiresAt = d;
   }
 
+  // Prize tiers for random_balance coupons
+  type PrizeTier = { amount: number; chance: number };
+  let prizeTiers: PrizeTier[] | null = null;
+  if (couponType === "random_balance") {
+    const rawTiers = req.body.prizeTiers;
+    if (!Array.isArray(rawTiers) || rawTiers.length < 2 || rawTiers.length > 10) {
+      res.status(400).json({ error: "Random coupons require 2–10 prize tiers" });
+      return;
+    }
+    prizeTiers = [];
+    for (const t of rawTiers) {
+      const amount = parseFloat(String(t.amount ?? "0"));
+      const chance = parseFloat(String(t.chance ?? "0"));
+      if (isNaN(amount) || amount <= 0 || amount > 1000) {
+        res.status(400).json({ error: "Each prize amount must be $0.01–$1000" });
+        return;
+      }
+      if (isNaN(chance) || chance <= 0 || chance > 100) {
+        res.status(400).json({ error: "Each prize chance must be between 0.1–100" });
+        return;
+      }
+      prizeTiers.push({ amount: parseFloat(amount.toFixed(4)), chance: parseFloat(chance.toFixed(2)) });
+    }
+    const totalChance = prizeTiers.reduce((s, t) => s + t.chance, 0);
+    if (Math.abs(totalChance - 100) > 0.5) {
+      res.status(400).json({ error: `Prize chances must sum to 100% (currently ${totalChance.toFixed(1)}%)` });
+      return;
+    }
+  }
+
   let amountUsd: number;
-  if (couponType === "level_boost") {
-    amountUsd = 0; // Level boost coupons grant XP not balance
+  if (couponType === "level_boost" || couponType === "random_balance") {
+    amountUsd = 0; // Level boost grants XP; random_balance amount determined at redemption
   } else {
     amountUsd = parseFloat(String(req.body.amountUsd ?? "0"));
     if (isNaN(amountUsd) || amountUsd <= 0 || amountUsd > 1000) {
@@ -1870,6 +1900,7 @@ router.post("/admin/coupons/generate", async (req: Request, res: Response) => {
     createdBy: adminUser.id,
     maxUses,
     expiresAt,
+    prizeTiers: prizeTiers ?? undefined,
   }));
 
   const inserted = await db.insert(couponsTable).values(rows).returning();

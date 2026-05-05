@@ -310,6 +310,7 @@ export const couponsTable = pgTable("coupons", {
   maxUses: integer("max_uses"),
   usedCount: integer("used_count").notNull().default(0),
   expiresAt: timestamp("expires_at", { withTimezone: true }),
+  prizeTiers: jsonb("prize_tiers"), // for random_balance type: [{amount: number, chance: number}]
 }, (table) => [
   index("idx_coupons_code").on(table.code),
   index("idx_coupons_is_redeemed").on(table.isRedeemed),

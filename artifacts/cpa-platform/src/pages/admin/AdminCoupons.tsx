@@ -2,7 +2,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { useState, useEffect, useCallback } from "react";
 import {
   Ticket, Plus, Trash2, Copy, CheckCircle2, AlertCircle,
-  RotateCcw, Filter, Download, ChevronDown, ChevronRight, Globe, Calendar, Crown, Pencil, X, Infinity,
+  RotateCcw, Filter, Download, ChevronDown, ChevronRight, Globe, Calendar, Crown, Pencil, X, Infinity, Sparkles,
 } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL;
@@ -127,6 +127,77 @@ export default function AdminCoupons() {
   const [editExpiry, setEditExpiry] = useState("lifetime");
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+
+  // Mystery coupon state
+  type PrizeTier = { amount: string; chance: string };
+  const [mysteryTiers, setMysteryTiers] = useState<PrizeTier[]>([
+    { amount: "0.50", chance: "70" },
+    { amount: "2.00", chance: "30" },
+  ]);
+  const [mysteryCustomCode, setMysteryCustomCode] = useState("");
+  const [mysteryMaxUses, setMysteryMaxUses] = useState("500");
+  const [mysteryExpiry, setMysteryExpiry] = useState("lifetime");
+  const [mysteryGenerating, setMysteryGenerating] = useState(false);
+  const [mysteryError, setMysteryError] = useState<string | null>(null);
+  const [mysterySuccess, setMysterySuccess] = useState<string | null>(null);
+  const [mysteryBatch, setMysteryBatch] = useState<string[]>([]);
+
+  const mysteryTotalChance = mysteryTiers.reduce((s, t) => s + (parseFloat(t.chance) || 0), 0);
+  const mysteryChanceOk = Math.abs(mysteryTotalChance - 100) < 0.5;
+
+  const handleMysteryGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedCustom = mysteryCustomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!mysteryChanceOk) {
+      setMysteryError(`Prize chances must sum to 100% (currently ${mysteryTotalChance.toFixed(1)}%)`);
+      return;
+    }
+    if (trimmedCustom.length > 0 && !/^[A-Z0-9]{3,16}$/.test(trimmedCustom)) {
+      setMysteryError("Custom code must be 3–16 letters/numbers only");
+      return;
+    }
+    const maxUses = parseInt(mysteryMaxUses);
+    if (isNaN(maxUses) || maxUses < 1 || maxUses > 100000) {
+      setMysteryError("Max uses must be 1–100,000");
+      return;
+    }
+    const validTiers = mysteryTiers
+      .filter(t => parseFloat(t.amount) > 0 && parseFloat(t.chance) > 0)
+      .map(t => ({ amount: parseFloat(t.amount), chance: parseFloat(t.chance) }));
+    if (validTiers.length < 2) {
+      setMysteryError("Add at least 2 prize tiers");
+      return;
+    }
+    setMysteryGenerating(true);
+    setMysteryError(null);
+    setMysterySuccess(null);
+    setMysteryBatch([]);
+    try {
+      const res = await fetch(`${BASE}api/admin/coupons/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          quantity: 1,
+          couponType: "random_balance",
+          prizeTiers: validTiers,
+          maxUses,
+          expiresAt: expiryToDate(mysteryExpiry),
+          ...(trimmedCustom ? { customCode: trimmedCustom } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Failed to generate");
+      const expiryLabel = mysteryExpiry === "lifetime" ? "lifetime" : `${mysteryExpiry} days`;
+      setMysterySuccess(`Generated mystery coupon · ${maxUses} uses · valid ${expiryLabel}`);
+      setMysteryBatch((data.coupons ?? []).map((c: { code: string }) => c.code));
+      fetchCoupons();
+    } catch (err: unknown) {
+      setMysteryError(err instanceof Error ? err.message : "Unknown error");
+    } finally {
+      setMysteryGenerating(false);
+    }
+  };
 
   // Today's redemptions grouped by IP
   const [byIpDate, setByIpDate] = useState<string>(todayLocalIso());
@@ -618,6 +689,204 @@ export default function AdminCoupons() {
           )}
         </div>
 
+        {/* Mystery / Random Amount Coupon */}
+        <div className="rounded-2xl border border-purple-500/25 bg-white/5 backdrop-blur-sm p-6">
+          <div className="flex items-center gap-2 mb-5">
+            <Sparkles className="w-5 h-5 text-purple-400" />
+            <h2 className="text-base font-semibold text-white">Mystery Coupon</h2>
+            <span className="ml-1 px-2 py-0.5 rounded-full text-xs font-medium"
+              style={{ background: "rgba(168,85,247,0.15)", color: "#c084fc", border: "1px solid rgba(168,85,247,0.28)" }}>
+              Random Amount · Multi-Use
+            </span>
+          </div>
+
+          <form onSubmit={handleMysteryGenerate} className="space-y-5">
+            {/* Prize Tiers */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-xs text-purple-300/80 font-medium">Prize Tiers</label>
+                <div className="flex items-center gap-3">
+                  <span className={`text-xs font-medium tabular-nums ${mysteryChanceOk ? "text-emerald-400" : "text-amber-400"}`}>
+                    Total: {mysteryTotalChance.toFixed(1)}% {mysteryChanceOk ? "✓" : `(need ${(100 - mysteryTotalChance).toFixed(1)}% more)`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMysteryTiers(prev => [...prev, { amount: "", chance: "" }])}
+                    disabled={mysteryTiers.length >= 10}
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs transition-colors disabled:opacity-40"
+                    style={{ background: "rgba(168,85,247,0.12)", color: "#c084fc", border: "1px solid rgba(168,85,247,0.25)" }}
+                  >
+                    <Plus className="w-3 h-3" /> Add Tier
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {mysteryTiers.map((tier, idx) => {
+                  const chance = parseFloat(tier.chance) || 0;
+                  const barWidth = Math.min(100, chance);
+                  return (
+                    <div key={idx} className="flex items-center gap-2 group">
+                      <div className="flex items-center gap-1.5 flex-1 min-w-0 rounded-xl border border-purple-500/20 bg-white/[0.04] px-3 py-2 focus-within:border-purple-500/50 transition-colors">
+                        <span className="text-xs text-gray-500 shrink-0">$</span>
+                        <input
+                          type="number"
+                          placeholder="Amount"
+                          value={tier.amount}
+                          min="0.01"
+                          step="0.01"
+                          onChange={e => setMysteryTiers(prev => prev.map((t, i) => i === idx ? { ...t, amount: e.target.value } : t))}
+                          className="w-20 bg-transparent text-sm text-white outline-none placeholder:text-gray-600 tabular-nums"
+                        />
+                        <span className="text-gray-700 shrink-0 mx-1">·</span>
+                        <div className="flex-1 relative">
+                          <div className="flex items-center gap-1.5">
+                            <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                              <div
+                                className={`h-1.5 rounded-full transition-all ${chance > 0 ? "bg-purple-500" : "bg-transparent"}`}
+                                style={{ width: `${barWidth}%` }}
+                              />
+                            </div>
+                            <input
+                              type="number"
+                              placeholder="Chance"
+                              value={tier.chance}
+                              min="0.1"
+                              max="100"
+                              step="0.1"
+                              onChange={e => setMysteryTiers(prev => prev.map((t, i) => i === idx ? { ...t, chance: e.target.value } : t))}
+                              className="w-16 bg-transparent text-sm text-white outline-none placeholder:text-gray-600 text-right tabular-nums"
+                            />
+                            <span className="text-xs text-gray-500 shrink-0">%</span>
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setMysteryTiers(prev => prev.filter((_, i) => i !== idx))}
+                        disabled={mysteryTiers.length <= 2}
+                        className="p-1.5 rounded-lg text-gray-700 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-30 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Distribution preview */}
+              {mysteryChanceOk && (
+                <div className="mt-3 flex gap-0.5 h-2 rounded-full overflow-hidden">
+                  {mysteryTiers.map((tier, idx) => {
+                    const chance = parseFloat(tier.chance) || 0;
+                    const colors = ["#a855f7","#8b5cf6","#7c3aed","#6d28d9","#5b21b6","#4c1d95","#c084fc","#d8b4fe","#e9d5ff","#f3e8ff"];
+                    return chance > 0 ? (
+                      <div
+                        key={idx}
+                        className="h-full transition-all"
+                        style={{ width: `${chance}%`, background: colors[idx % colors.length] }}
+                        title={`$${parseFloat(tier.amount || "0").toFixed(2)}: ${chance}%`}
+                      />
+                    ) : null;
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Config row */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs text-purple-300/60 mb-1.5 flex items-center gap-1">
+                  <Infinity className="w-3.5 h-3.5" /> Max Uses
+                </label>
+                <input
+                  type="number"
+                  value={mysteryMaxUses}
+                  onChange={e => setMysteryMaxUses(e.target.value)}
+                  min={1}
+                  max={100000}
+                  className="w-full bg-white/5 border border-purple-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500/60"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-purple-300/60 mb-1.5 flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5" /> Valid For
+                </label>
+                <select
+                  value={mysteryExpiry}
+                  onChange={e => setMysteryExpiry(e.target.value)}
+                  className="w-full bg-white/5 border border-purple-500/25 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500/60 [color-scheme:dark]"
+                >
+                  {EXPIRY_OPTIONS.map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-purple-300/60 mb-1.5 flex items-center gap-1">
+                  <Ticket className="w-3.5 h-3.5" /> Custom Code
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. MYSTERY50"
+                  value={mysteryCustomCode}
+                  onChange={e => setMysteryCustomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16))}
+                  maxLength={16}
+                  className="w-full bg-white/5 border border-purple-500/25 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-purple-500/60 placeholder:font-sans"
+                />
+                <p className="text-xs text-purple-500/40 mt-1">Optional · auto-generated if blank</p>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={mysteryGenerating || !mysteryChanceOk}
+              className="w-full py-2.5 rounded-xl font-semibold text-sm transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+              style={{ background: "rgba(168,85,247,0.2)", color: "#c084fc", border: "1px solid rgba(168,85,247,0.35)" }}
+            >
+              <Sparkles className="w-4 h-4" />
+              {mysteryGenerating ? "Generating…" : "Generate Mystery Coupon"}
+            </button>
+          </form>
+
+          {mysteryError && (
+            <div className="mt-3 flex items-center gap-2 text-red-400 text-sm">
+              <AlertCircle className="w-4 h-4 shrink-0" /> {mysteryError}
+            </div>
+          )}
+
+          {mysterySuccess && (
+            <div className="mt-4 flex items-start gap-2 text-purple-300 text-sm">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p>{mysterySuccess}</p>
+                {mysteryBatch.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    <span className="text-xs text-purple-400/60">Click a code to copy · share with users</span>
+                    <div className="flex flex-wrap gap-2">
+                      {mysteryBatch.map(code => (
+                        <button
+                          key={code}
+                          onClick={() => copyCode(code)}
+                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono text-xs transition-colors"
+                          style={{ background: "rgba(168,85,247,0.1)", border: "1px solid rgba(168,85,247,0.25)", color: "#d8b4fe" }}
+                        >
+                          <Sparkles className="w-3 h-3 text-purple-400" />
+                          {code}
+                          {copiedCode === code
+                            ? <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                            : <Copy className="w-3 h-3 text-purple-600" />
+                          }
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Today's Redemptions by IP */}
         <div className="rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-white/10">
@@ -820,6 +1089,11 @@ export default function AdminCoupons() {
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold"
                               style={{ background: "rgba(251,191,36,0.12)", color: "#fbbf24", border: "1px solid rgba(251,191,36,0.28)" }}>
                               <Crown className="w-3 h-3" /> Level 10
+                            </span>
+                          ) : c.couponType === "random_balance" ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold"
+                              style={{ background: "rgba(168,85,247,0.12)", color: "#c084fc", border: "1px solid rgba(168,85,247,0.28)" }}>
+                              <Sparkles className="w-3 h-3" /> Mystery
                             </span>
                           ) : (
                             <span className="text-emerald-400 font-medium">${parseFloat(c.amountUsd).toFixed(2)}</span>

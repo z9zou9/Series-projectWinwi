@@ -29,7 +29,7 @@ WinWi is a full-stack CPA (offerwall) earn-money platform where users complete o
 - **Offerwall integration**: FlexWall, Playtime, AdToWall, Zadfly, Offery, PixyLabs, AdSwedMedia, TaskWall, UpWall, Ovnix, ClickWall, AdToGame
 - **User dashboard**: Balance, earnings, activity, withdrawals
 - **Clans system**: Team competition and leaderboard
-- **Admin panel**: User management, offer management, fraud detection, analytics, conversions, traffic, logs, push notifications, coupons, network rates, live offers, point discounts
+- **Admin panel**: User management, offer management, fraud detection, analytics, conversions, traffic, logs, push notifications, coupons (balance/level_boost/random_balance), network rates, live offers, point discounts
 - **WinWi AI**: AI-powered assistant using Gemini + Groq
 - **Fraud detection**: Real-time AI scoring + hourly batch analysis
 - **Withdrawals**: PayPal, Bitcoin, CWallet, Visa
