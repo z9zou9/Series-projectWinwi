@@ -1295,7 +1295,7 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
       margin: totalGross > 0 ? parseFloat(((totalProfit / totalGross) * 100).toFixed(2)) : 0,
     },
     withdrawalsApproved,
-    netAfterWithdrawals: parseFloat((totalGross - withdrawalsApproved).toFixed(4)),
+    netAfterWithdrawals: parseFloat((totalProfit - withdrawalsApproved).toFixed(4)),
   });
 });
 
