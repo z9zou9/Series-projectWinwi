@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import {
   Home, Gift, Activity, CreditCard, User, Bell,
   ShieldAlert, Users, Briefcase, LineChart, ListOrdered,
-  LogOut, ScrollText, BarChart3, MessageSquare, Percent, Globe, Coins, Tag, Flame, Ban, Ticket, Swords, RotateCcw, Gauge, Layers,
+  LogOut, ScrollText, BarChart3, MessageSquare, Percent, Globe, Coins, Tag, Flame, Ban, Ticket, Swords, RotateCcw, Gauge, Layers, TrendingUp,
   ChevronDown,
 } from "lucide-react";
 import { useAuth } from "@workspace/replit-auth-web";
@@ -70,6 +70,7 @@ const PRIORITY_ADMIN_ITEMS = [
   { label: "Overview",    href: "/admin",              icon: LineChart   },
   { label: "Withdrawals", href: "/admin/withdrawals",  icon: ListOrdered },
   { label: "Live Offers", href: "/admin/live-offers",  icon: Flame       },
+  { label: "Net Profit",  href: "/admin/net-profit",   icon: TrendingUp  },
 ];
 
 const OTHER_ADMIN_ITEMS = [
