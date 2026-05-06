@@ -20,7 +20,7 @@ import {
   couponRedemptionsTable,
   offerwallSessionsTable,
 } from "@workspace/db";
-import { eq, count, desc, and, sql, or, ilike, inArray, gte } from "drizzle-orm";
+import { eq, count, desc, and, sql, or, ilike, inArray, gte, lte } from "drizzle-orm";
 import { runBatchAnalysis } from "../lib/intelligence.js";
 import { sendPushToAll, sendPushToUser } from "./push.js";
 import { setOfferwallRatesCache } from "../lib/offerwallRates.js";
@@ -1183,6 +1183,120 @@ router.put("/admin/offerwall-rates", async (req: Request, res: Response) => {
   });
   logger.info({ updated: Object.keys(incoming), adminId: admin.id }, "Offerwall rates updated");
   res.json({ rates: current });
+});
+
+// ── Net Profit Analytics ──────────────────────────────────────────────────────
+// Calculates gross revenue, user payouts, and platform profit per network
+// using current configured rates to back-calculate from stored net amounts.
+router.get("/admin/net-profit", async (req: Request, res: Response) => {
+  if (!(await requireAdmin(req, res))) return;
+
+  const period = String(req.query.period ?? "month");
+  const nowUtc = new Date();
+  let from: Date;
+  let to: Date = new Date(nowUtc);
+
+  if (period === "today") {
+    from = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()));
+    to = new Date(from.getTime() + 86400000 - 1);
+  } else if (period === "week") {
+    from = new Date(nowUtc.getTime() - 7 * 86400000);
+  } else if (period === "month") {
+    from = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 1));
+  } else if (period === "alltime") {
+    from = new Date("2020-01-01T00:00:00Z");
+  } else if (period === "custom") {
+    const pf = new Date(String(req.query.from ?? ""));
+    const pt = new Date(String(req.query.to ?? ""));
+    if (isNaN(pf.getTime()) || isNaN(pt.getTime())) {
+      res.status(400).json({ error: "Invalid date range. Use ISO date strings." });
+      return;
+    }
+    from = pf;
+    to = new Date(pt.getFullYear(), pt.getMonth(), pt.getDate(), 23, 59, 59, 999);
+  } else {
+    from = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 1));
+  }
+
+  // Load current rates from DB (authoritative source)
+  const [ratesRow] = await db.select().from(platformSettingsTable).where(eq(platformSettingsTable.key, "offerwall_rates"));
+  const rates: Record<string, number> = {};
+  if (ratesRow?.value && typeof ratesRow.value === "object" && !Array.isArray(ratesRow.value)) {
+    for (const [k, v] of Object.entries(ratesRow.value as Record<string, unknown>)) {
+      const n = Number(v);
+      if (isFinite(n)) rates[k] = Math.max(0, Math.min(100, n));
+    }
+  }
+
+  // Query conversions grouped by network source
+  const convRows = await db
+    .select({
+      network: sql<string>`COALESCE(${conversionsTable.postbackData}->>'source', 'unknown')`,
+      convCount: count(),
+      totalAmount: sql<string>`COALESCE(SUM(${conversionsTable.amount}::numeric), 0)`,
+    })
+    .from(conversionsTable)
+    .where(and(
+      sql`${conversionsTable.status} IN ('completed', 'chargeback', 'reversed')`,
+      gte(conversionsTable.createdAt, from),
+      lte(conversionsTable.createdAt, to),
+    ))
+    .groupBy(sql`COALESCE(${conversionsTable.postbackData}->>'source', 'unknown')`);
+
+  // Query withdrawals approved/paid in the period
+  const [wdResult] = await db
+    .select({ total: sql<string>`COALESCE(SUM(${withdrawalsTable.amount}::numeric), 0)` })
+    .from(withdrawalsTable)
+    .where(and(
+      eq(withdrawalsTable.status, "approved"),
+      gte(withdrawalsTable.createdAt, from),
+      lte(withdrawalsTable.createdAt, to),
+    ));
+
+  // Build per-network profit breakdown
+  const networks = convRows
+    .map(row => {
+      const network = row.network;
+      const netEarned = parseFloat(String(row.totalAmount));
+      const rate = rates[network] ?? 100;
+      // grossRevenue = netEarned / (rate/100)  →  what the network paid us
+      // profit = grossRevenue - netEarned       →  our margin
+      const gross = rate > 0 ? (netEarned * 100) / rate : netEarned;
+      const profit = gross - netEarned;
+      const margin = gross > 0 ? (profit / gross) * 100 : 0;
+      return {
+        network,
+        rate,
+        conversions: Number(row.convCount),
+        netEarned: parseFloat(netEarned.toFixed(4)),
+        grossRevenue: parseFloat(gross.toFixed(4)),
+        profit: parseFloat(profit.toFixed(4)),
+        margin: parseFloat(margin.toFixed(2)),
+      };
+    })
+    .sort((a, b) => b.grossRevenue - a.grossRevenue);
+
+  const totalNetEarned = networks.reduce((s, n) => s + n.netEarned, 0);
+  const totalGross = networks.reduce((s, n) => s + n.grossRevenue, 0);
+  const totalProfit = networks.reduce((s, n) => s + n.profit, 0);
+  const totalConversions = networks.reduce((s, n) => s + n.conversions, 0);
+  const withdrawalsApproved = parseFloat(parseFloat(String(wdResult?.total ?? "0")).toFixed(4));
+
+  res.json({
+    period,
+    from: from.toISOString(),
+    to: to.toISOString(),
+    networks,
+    totals: {
+      conversions: totalConversions,
+      netEarned: parseFloat(totalNetEarned.toFixed(4)),
+      grossRevenue: parseFloat(totalGross.toFixed(4)),
+      profit: parseFloat(totalProfit.toFixed(4)),
+      margin: totalGross > 0 ? parseFloat(((totalProfit / totalGross) * 100).toFixed(2)) : 0,
+    },
+    withdrawalsApproved,
+    netAfterWithdrawals: parseFloat((totalGross - withdrawalsApproved).toFixed(4)),
+  });
 });
 
 // ── Offerwall partner settings (visibility + sort order) ─────────────────────
