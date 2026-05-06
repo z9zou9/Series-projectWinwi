@@ -1200,7 +1200,10 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
     from = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()));
     to = new Date(from.getTime() + 86400000 - 1);
   } else if (period === "week") {
-    from = new Date(nowUtc.getTime() - 7 * 86400000);
+    // Start of current calendar week (Monday 00:00 UTC)
+    const dayOfWeek = nowUtc.getUTCDay(); // 0=Sun, 1=Mon … 6=Sat
+    const daysSinceMonday = (dayOfWeek + 6) % 7;
+    from = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate() - daysSinceMonday));
   } else if (period === "month") {
     from = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 1));
   } else if (period === "alltime") {
