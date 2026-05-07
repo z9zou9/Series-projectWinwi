@@ -2,7 +2,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { useState, useEffect, useCallback } from "react";
 import {
   TrendingUp, DollarSign, BarChart3, Calendar, RefreshCw,
-  ChevronDown, AlertCircle, Info,
+  ArrowLeftRight, AlertCircle, Info,
 } from "lucide-react";
 
 const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
@@ -220,11 +220,11 @@ export default function AdminNetProfit() {
                   icon: <TrendingUp size={16} />,
                 },
                 {
-                  label: "After Withdrawals",
-                  value: fmtUsd(profitData.netAfterWithdrawals),
+                  label: "Net Cash Flow",
+                  value: fmtUsd(profitData.totals.grossRevenue - profitData.withdrawalsApproved),
                   sub: `${fmtUsd(profitData.withdrawalsApproved)} paid out`,
-                  color: profitData.netAfterWithdrawals >= 0 ? "#22c55e" : "#ef4444",
-                  icon: <ChevronDown size={16} />,
+                  color: (profitData.totals.grossRevenue - profitData.withdrawalsApproved) >= 0 ? "#22c55e" : "#ef4444",
+                  icon: <ArrowLeftRight size={16} />,
                 },
               ].map(card => (
                 <div
@@ -366,19 +366,18 @@ export default function AdminNetProfit() {
               )}
             </div>
 
-            {/* Withdrawals footnote */}
+            {/* Footnote */}
             <div
               className="flex items-start gap-3 p-4 rounded-xl text-sm"
               style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}
             >
-              <DollarSign size={14} className="text-gray-500 mt-0.5 shrink-0" />
+              <ArrowLeftRight size={14} className="text-gray-500 mt-0.5 shrink-0" />
               <p className="text-gray-400 leading-relaxed">
+                <span className="text-white font-semibold">Net Cash Flow</span>
+                {" "}= Gross Revenue received from networks − real cash paid out to users ·{" "}
                 <span className="text-white font-semibold">{fmtUsd(profitData.withdrawalsApproved)}</span>
-                {" "}approved/paid to users in this period ·{" "}
-                <span className={`font-semibold ${profitData.netAfterWithdrawals >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                  {fmtUsd(profitData.netAfterWithdrawals)} net
-                </span>
-                {" "}after payouts · gross revenue is back-calculated using current network rates
+                {" "}withdrawn this period ·{" "}
+                <span className="text-white/50">Platform Profit is your true margin (gross − user share) · gross is back-calculated from current rates</span>
               </p>
             </div>
           </>
