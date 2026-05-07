@@ -700,13 +700,15 @@ router.get("/offerwall/urls", async (req: Request, res: Response) => {
 // AdToWall sends a server-to-server GET to:
 //   /api/postback/adtowall?user_id=...&payout_usd=...&transaction_id=...
 //     &conversion_id=...&offer_id=...&offer_name=...&geo=...&timestamp=...
-// We dedupe by transaction_id (stored as clickId "adtowall:<tx>") and credit
-// the user's balance.
+// For multi-task offers AdToWall sends one postback per task, reusing the same
+// transaction_id but issuing a unique conversion_id per task. We dedupe by
+// conversion_id when present, falling back to transaction_id for legacy calls.
 router.get("/postback/adtowall", async (req: Request, res: Response) => {
   const q = req.query as Record<string, string | undefined>;
   const userId        = q.user_id;
   const payoutUsdRaw  = q.payout_usd;
   const transactionId = q.transaction_id;
+  const conversionId  = q.conversion_id;
   const offerName     = q.offer_name ?? "AdToWall offer";
 
   if (!userId || !transactionId || !payoutUsdRaw) {
@@ -727,7 +729,10 @@ router.get("/postback/adtowall", async (req: Request, res: Response) => {
   }
   const netUsd = applyOfferwallRate("adtowall", payoutUsd);
 
-  const clickId = `adtowall:${transactionId}`;
+  // Use conversion_id as dedup key — it is unique per task for multi-task offers.
+  // Fall back to transaction_id for networks/offers that don't send conversion_id.
+  const dedupKey = conversionId ?? transactionId;
+  const clickId = `adtowall:${dedupKey}`;
 
   try {
     const [user] = await db.select({ id: usersTable.id })
