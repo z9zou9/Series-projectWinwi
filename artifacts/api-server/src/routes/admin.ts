@@ -916,6 +916,56 @@ router.get("/admin/fraud", async (req: Request, res: Response) => {
   res.json({ items, total, page, limit });
 });
 
+// ── Shared Signals (multi-account detection) ─────────────────────────────────
+// Returns groups of users sharing the same IP or the same withdrawal wallet.
+router.get("/admin/fraud/shared-signals", async (req: Request, res: Response) => {
+  if (!(await requireAdmin(req, res))) return;
+
+  // Users sharing the same last-seen IP (≥ 2 accounts per IP)
+  const sharedIpRows = await db.execute(sql`
+    SELECT up.last_ip AS ip,
+           json_agg(json_build_object(
+             'userId',     u.id,
+             'email',      u.email,
+             'firstName',  u.first_name,
+             'status',     up.status,
+             'riskScore',  up.risk_score,
+             'fraudFlag',  up.fraud_flag
+           ) ORDER BY u.created_at) AS users,
+           count(*)::int AS user_count
+    FROM user_profiles up
+    JOIN users u ON up.user_id = u.id
+    WHERE up.last_ip IS NOT NULL
+    GROUP BY up.last_ip
+    HAVING count(*) >= 2
+    ORDER BY count(*) DESC
+    LIMIT 100
+  `);
+
+  // Users sharing the same withdrawal wallet/address (≥ 2 distinct users)
+  const sharedWalletRows = await db.execute(sql`
+    SELECT w.address,
+           w.method,
+           json_agg(DISTINCT jsonb_build_object(
+             'userId',    u.id,
+             'email',     u.email,
+             'firstName', u.first_name
+           )) AS users,
+           count(DISTINCT w.user_id)::int AS user_count
+    FROM withdrawals w
+    JOIN users u ON w.user_id = u.id
+    GROUP BY w.address, w.method
+    HAVING count(DISTINCT w.user_id) >= 2
+    ORDER BY count(DISTINCT w.user_id) DESC
+    LIMIT 100
+  `);
+
+  res.json({
+    sharedIp:     sharedIpRows.rows,
+    sharedWallet: sharedWalletRows.rows,
+  });
+});
+
 router.get("/admin/logs", async (req: Request, res: Response) => {
   if (!(await requireAdmin(req, res))) return;
 
