@@ -221,11 +221,11 @@ export default function AdminFraud() {
                 {(signals?.sharedWallet.length ?? 0) > 0 && (
                   <div>
                     <div className="flex items-center gap-2 mb-3">
-                      <Wallet size={15} className="text-orange-400" />
+                      <Wallet size={15} className="text-emerald-400" />
                       <h2 className="text-sm font-bold text-white uppercase tracking-wide">
                         Shared Wallet / Payout Address
                       </h2>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/20 text-orange-400">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400">
                         {signals!.sharedWallet.length} group{signals!.sharedWallet.length !== 1 ? "s" : ""}
                       </span>
                     </div>
@@ -234,27 +234,27 @@ export default function AdminFraud() {
                         <div
                           key={`${group.method}:${group.address}`}
                           className="rounded-2xl overflow-hidden"
-                          style={{ border: "1px solid rgba(249,115,22,0.30)", background: "rgba(249,115,22,0.05)" }}
+                          style={{ border: "1px solid rgba(34,197,94,0.30)", background: "rgba(34,197,94,0.05)" }}
                         >
                           <div
                             className="flex items-center gap-3 px-4 py-3"
-                            style={{ borderBottom: "1px solid rgba(249,115,22,0.15)" }}
+                            style={{ borderBottom: "1px solid rgba(34,197,94,0.15)" }}
                           >
                             <div
                               className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                              style={{ background: "rgba(249,115,22,0.18)", border: "1px solid rgba(249,115,22,0.35)" }}
+                              style={{ background: "rgba(34,197,94,0.18)", border: "1px solid rgba(34,197,94,0.35)" }}
                             >
-                              <Wallet size={14} className="text-orange-400" />
+                              <Wallet size={14} className="text-emerald-400" />
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="text-sm font-bold text-white font-mono truncate">{group.address}</p>
-                              <p className="text-xs text-orange-400/70">
+                              <p className="text-xs text-emerald-400/70">
                                 {group.user_count} accounts · {group.method}
                               </p>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <Users size={12} className="text-orange-400/60" />
-                              <span className="text-xs font-bold text-orange-400">{group.user_count}</span>
+                              <Users size={12} className="text-emerald-400/60" />
+                              <span className="text-xs font-bold text-emerald-400">{group.user_count}</span>
                             </div>
                           </div>
                           <div className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
