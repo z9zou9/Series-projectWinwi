@@ -25,9 +25,14 @@ const SETTING_KEYS = [
   "SCAMALYTICS_USER_ID",
   "CLICKWALL_APP_ID",
   "MMWALL_APP_ID",
+  "ADTOWALL_ALLOWED_IPS",
+  "PIXYLABS_ALLOWED_IPS",
+  "OVNIX_ALLOWED_IPS",
+  "CLICKWALL_ALLOWED_IPS",
 ] as const;
 
-type SettingKey = (typeof SETTING_KEYS)[number];
+export type CfgKey = (typeof SETTING_KEYS)[number];
+type SettingKey = CfgKey;
 
 const SETTING_KEY_SET = new Set<string>(SETTING_KEYS);
 

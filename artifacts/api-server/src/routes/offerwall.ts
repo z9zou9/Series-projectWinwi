@@ -5,7 +5,7 @@ import * as zlib from "zlib";
 import { db, offerwallSessionsTable, conversionsTable, userProfilesTable, usersTable, notificationsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { logger } from "../lib/logger";
-import { cfg } from "../lib/config.js";
+import { cfg, type CfgKey } from "../lib/config.js";
 import { applyOfferwallRate, convertNetworkPayoutToUsd } from "../lib/offerwallRates.js";
 import { readOfferwallPartnerSettings } from "../lib/offerwallPartnerSettings.js";
 import { computeLevel, MIN_LEVEL_FOR_ADTOWALL } from "../lib/userLevel.js";
@@ -40,6 +40,17 @@ async function getCallerLevel(userId: string): Promise<number> {
     .from(userProfilesTable)
     .where(eq(userProfilesTable.userId, userId));
   return computeLevel(profile?.totalEarned).level;
+}
+
+// Returns true if the request IP is in the comma-separated allowlist stored in
+// the given env var. Returns false (reject) if the env var is absent or empty
+// (fail-closed: an unconfigured allowlist blocks all requests, not none).
+function isPartnerIpAllowed(req: Request, allowlistEnvVar: CfgKey): boolean {
+  const allowlist = cfg(allowlistEnvVar);
+  if (!allowlist) return false;
+  const clientIp = (req.ip ?? "").replace(/^::ffff:/, "");
+  const allowed = allowlist.split(",").map((s) => s.trim()).filter(Boolean);
+  return allowed.includes(clientIp);
 }
 
 async function trackOfferwallOpen(userId: string, network: string): Promise<void> {
@@ -703,7 +714,14 @@ router.get("/offerwall/urls", async (req: Request, res: Response) => {
 // For multi-task offers AdToWall sends one postback per task, reusing the same
 // transaction_id but issuing a unique conversion_id per task. We dedupe by
 // conversion_id when present, falling back to transaction_id for legacy calls.
+// Authentication: IP allowlist via ADTOWALL_ALLOWED_IPS (comma-separated).
 router.get("/postback/adtowall", async (req: Request, res: Response) => {
+  if (!isPartnerIpAllowed(req, "ADTOWALL_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "AdToWall postback rejected: IP not in allowlist or allowlist not configured");
+    res.status(401).type("text/plain").send("UNAUTHORIZED");
+    return;
+  }
+
   const q = req.query as Record<string, string | undefined>;
   const userId        = q.user_id;
   const payoutUsdRaw  = q.payout_usd;
@@ -915,8 +933,14 @@ router.post("/postback/offery", async (req: Request, res: Response) => {
 // Pixylabs (Skylup/Swaarm) sends GET to:
 //   /api/postback/pixylabs?uid=...&payout=...&txid=...&offer_id=...&offer_name=...&event=...
 // `payout` is in USD ("theyGetInDollars"). Dedupe by `txid` (clickId "pixylabs:<tx>").
-// No signature available from Pixylabs — endpoint is open (rate-limited upstream).
+// Authentication: IP allowlist via PIXYLABS_ALLOWED_IPS (comma-separated).
 router.get("/postback/pixylabs", async (req: Request, res: Response) => {
+  if (!isPartnerIpAllowed(req, "PIXYLABS_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "Pixylabs postback rejected: IP not in allowlist or allowlist not configured");
+    res.status(401).type("text/plain").send("UNAUTHORIZED");
+    return;
+  }
+
   const q = req.query as Record<string, string | undefined>;
   const userId    = q.uid;
   const payoutRaw = q.payout;
@@ -1096,8 +1120,14 @@ router.get("/postback/adswedmedia", async (req: Request, res: Response) => {
 // Ovnix sends GET to /api/postback/ovnix?user_id=&payout=&txid=&offer_name=
 //   &status=&user_ip=&country=
 // Status: "1" = valid (credit), "2" = invalid (chargeback — subtract, floor at 0).
-// No signature available — endpoint is open (rate-limited upstream).
+// Authentication: IP allowlist via OVNIX_ALLOWED_IPS (comma-separated).
 router.get("/postback/ovnix", async (req: Request, res: Response) => {
+  if (!isPartnerIpAllowed(req, "OVNIX_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "Ovnix postback rejected: IP not in allowlist or allowlist not configured");
+    res.status(401).type("text/plain").send("UNAUTHORIZED");
+    return;
+  }
+
   const q = req.query as Record<string, string | undefined>;
   const userId    = q.user_id;
   const payoutRaw = q.payout;
@@ -1499,14 +1529,22 @@ router.get("/postback/playtime", async (req: Request, res: Response) => {
   }
 
   const secret = cfg("PLAYTIME_SECRET_KEY");
-  if (secret && sigGot) {
-    const candidates = buildPlaytimeSigCandidates(secret, userId, txid, String(payoutRaw), event);
-    if (!candidates.includes(sigGot)) {
-      logger.warn({ userId, txid, sigGot, candidates: candidates.slice(0, 4) },
-        "Playtime postback bad signature (logging first 4 candidates for algo discovery)");
-      res.status(401).type("text/plain").send("BAD_SIG");
-      return;
-    }
+  if (!secret) {
+    logger.error("Playtime secret key not configured");
+    res.status(503).type("text/plain").send("NOT_CONFIGURED");
+    return;
+  }
+  if (!sigGot) {
+    logger.warn({ userId, txid }, "Playtime postback missing signature");
+    res.status(401).type("text/plain").send("BAD_SIG");
+    return;
+  }
+  const candidates = buildPlaytimeSigCandidates(secret, userId, txid, String(payoutRaw), event);
+  if (!candidates.includes(sigGot)) {
+    logger.warn({ userId, txid, sigGot, candidates: candidates.slice(0, 4) },
+      "Playtime postback bad signature (logging first 4 candidates for algo discovery)");
+    res.status(401).type("text/plain").send("BAD_SIG");
+    return;
   }
 
   const payoutUsd = Math.abs(Number(payoutRaw));
@@ -1563,8 +1601,15 @@ router.get("/postback/playtime", async (req: Request, res: Response) => {
 // ── ClickWall Postback ──────────────────────────────────────────────────────
 // GET /api/postback/clickwall?user_id=...&payout=...&amount=...&offer_name=...
 //   &user_ip=...&txid=...
-// payout = USD; amount = virtual currency. No signature.
+// payout = USD; amount = virtual currency.
+// Authentication: IP allowlist via CLICKWALL_ALLOWED_IPS (comma-separated).
 router.get("/postback/clickwall", async (req: Request, res: Response) => {
+  if (!isPartnerIpAllowed(req, "CLICKWALL_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "ClickWall postback rejected: IP not in allowlist or allowlist not configured");
+    res.status(401).type("text/plain").send("UNAUTHORIZED");
+    return;
+  }
+
   const q = req.query as Record<string, string | undefined>;
   const userId    = q.user_id;
   const txid      = q.txid;
