@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { ai } from "@workspace/integrations-gemini-ai";
 import OpenAI from "openai";
 import { logger } from "../lib/logger.js";
+import { clientIpFrom } from "../lib/scamalytics.js";
 import { cfg } from "../lib/config.js";
 import { db } from "@workspace/db";
 import {
@@ -798,7 +799,7 @@ ${activeNetworksRoster.length > 0 ? `\n## 🛰️ Networks Currently Live On Win
 router.get("/ai/context", async (req: Request, res: Response) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const userId = (req.user as { id: string }).id;
-  const rawIp = ((req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+  const rawIp = clientIpFrom(req).replace(/^::ffff:/, "");
   const [userCtx, ipData] = await Promise.all([fetchUserContext(userId).catch(() => null), lookupIp(rawIp)]);
   res.json({
     balance: userCtx?.profile ? parseFloat(userCtx.profile.balance) : 0,
@@ -839,7 +840,7 @@ router.post("/ai/chat", async (req: Request, res: Response) => {
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
 
-  const rawIp = ((req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+  const rawIp = clientIpFrom(req).replace(/^::ffff:/, "");
 
   try {
     // Classify the query early so we can fetch learned examples in parallel
@@ -1068,7 +1069,7 @@ router.post("/ai/feedback", async (req: Request, res: Response) => {
 router.get("/ai/ip-check", async (req: Request, res: Response) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const ip = ((req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
+  const ip = clientIpFrom(req).replace(/^::ffff:/, "");
 
   // Always mask IP for display
   const ipParts = ip.split(".");

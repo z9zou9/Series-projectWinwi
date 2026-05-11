@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { db, couponsTable, userProfilesTable, notificationsTable, usersTable, couponRedemptionsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { logger } from "../lib/logger";
+import { clientIpFrom } from "../lib/scamalytics";
 
 const router: IRouter = Router();
 
@@ -69,9 +70,7 @@ router.post("/coupons/redeem", async (req: Request, res: Response) => {
 
   const userId = req.user.id;
   const rawCode = String(req.body.code ?? "").trim().toUpperCase().replace(/\s/g, "");
-  const clientIp = String(
-    req.headers["x-forwarded-for"] ?? req.headers["cf-connecting-ip"] ?? req.socket?.remoteAddress ?? req.ip ?? ""
-  ).split(",")[0].trim().replace(/^::ffff:/, "") || "unknown";
+  const clientIp = clientIpFrom(req);
 
   if (!rawCode || rawCode.length < 3 || rawCode.length > 16) {
     res.status(400).json({ error: "Invalid coupon code format" });

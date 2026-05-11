@@ -5,11 +5,12 @@ import crypto from "crypto";
 import { logger } from "../lib/logger";
 import { realtimeFraudScore } from "../lib/intelligence.js";
 import { sendPushToUser } from "./push.js";
+import { clientIpFrom } from "../lib/scamalytics.js";
 
 const router: IRouter = Router();
 
 function extractIp(req: Request): string {
-  return (req.headers["x-forwarded-for"] as string)?.split(",")[0].trim() || req.ip || "unknown";
+  return clientIpFrom(req);
 }
 
 function buildFingerprint(userAgent: string, ipAddress: string): string {

@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
 import rateLimit from "express-rate-limit";
 import { logger } from "./lib/logger";
+import { clientIpFrom } from "./lib/scamalytics";
 import { authMiddleware } from "./middlewares/authMiddleware";
 import { fraudMiddleware } from "./middlewares/fraudMiddleware";
 import { banCheckMiddleware } from "./middlewares/banCheckMiddleware";
@@ -122,9 +123,10 @@ const postbackLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: "Too many requests, slow down" },
+  keyGenerator: (req) => clientIpFrom(req),
   skip: (req) => {
     // Allow higher volume from localhost/internal (e.g. tests)
-    const ip = req.ip ?? "";
+    const ip = clientIpFrom(req);
     return ip === "127.0.0.1" || ip === "::1" || ip.startsWith("10.") || ip.startsWith("172.");
   },
 });
@@ -137,6 +139,7 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: "Too many login attempts, try again later" },
+  keyGenerator: (req) => clientIpFrom(req),
   skip: (req) => req.method === "GET",
 });
 
@@ -147,6 +150,7 @@ const generalLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: "Too many requests" },
+  keyGenerator: (req) => clientIpFrom(req),
 });
 
 // Contact form limiter — prevents spam flooding
@@ -156,6 +160,7 @@ const contactLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: "Too many messages sent. Please try again later." },
+  keyGenerator: (req) => clientIpFrom(req),
 });
 
 const aiLimiter = rateLimit({
@@ -164,6 +169,7 @@ const aiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: "Too many AI requests, please wait a moment" },
+  keyGenerator: (req) => clientIpFrom(req),
 });
 
 app.use("/api/postback", postbackLimiter);
