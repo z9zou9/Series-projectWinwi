@@ -196,6 +196,11 @@ export function shouldBlock(result: ScamalyticsResult): boolean {
  * anything to the right of our trusted proxy. When XFF is absent (local dev,
  * direct connection) we fall back to the socket peer address.
  */
+/** Strip IPv4-mapped IPv6 prefix so callers always get a plain IPv4 string. */
+function normalizeIp(ip: string): string {
+  return ip.replace(/^::ffff:/i, "");
+}
+
 export function clientIpFrom(req: {
   headers: Record<string, unknown>;
   ip?: string | null;
@@ -205,10 +210,10 @@ export function clientIpFrom(req: {
   if (typeof xff === "string" && xff.length > 0) {
     const parts = xff.split(",").map((p) => p.trim()).filter(Boolean);
     const last = parts[parts.length - 1];
-    if (last) return last;
+    if (last) return normalizeIp(last);
   }
   const socketIp = req.socket?.remoteAddress?.trim();
-  if (socketIp) return socketIp;
+  if (socketIp) return normalizeIp(socketIp);
   const ip = (req.ip ?? "").trim();
-  return ip.length > 0 ? ip : "unknown";
+  return ip.length > 0 ? normalizeIp(ip) : "unknown";
 }

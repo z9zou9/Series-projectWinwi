@@ -126,8 +126,11 @@ const postbackLimiter = rateLimit({
   keyGenerator: (req) => clientIpFrom(req),
   skip: (req) => {
     // Allow higher volume from localhost/internal (e.g. tests)
+    // 172.16.0.0/12 covers 172.16.x.x – 172.31.x.x (RFC-1918); not all of 172.*
     const ip = clientIpFrom(req);
-    return ip === "127.0.0.1" || ip === "::1" || ip.startsWith("10.") || ip.startsWith("172.");
+    if (ip === "127.0.0.1" || ip === "::1" || ip.startsWith("10.")) return true;
+    const m = ip.match(/^172\.(\d+)\./);
+    return m !== null && Number(m[1]) >= 16 && Number(m[1]) <= 31;
   },
 });
 

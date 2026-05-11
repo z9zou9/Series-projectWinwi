@@ -799,7 +799,7 @@ ${activeNetworksRoster.length > 0 ? `\n## 🛰️ Networks Currently Live On Win
 router.get("/ai/context", async (req: Request, res: Response) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
   const userId = (req.user as { id: string }).id;
-  const rawIp = clientIpFrom(req).replace(/^::ffff:/, "");
+  const rawIp = clientIpFrom(req);
   const [userCtx, ipData] = await Promise.all([fetchUserContext(userId).catch(() => null), lookupIp(rawIp)]);
   res.json({
     balance: userCtx?.profile ? parseFloat(userCtx.profile.balance) : 0,
@@ -840,7 +840,7 @@ router.post("/ai/chat", async (req: Request, res: Response) => {
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
 
-  const rawIp = clientIpFrom(req).replace(/^::ffff:/, "");
+  const rawIp = clientIpFrom(req);
 
   try {
     // Classify the query early so we can fetch learned examples in parallel
@@ -1069,7 +1069,7 @@ router.post("/ai/feedback", async (req: Request, res: Response) => {
 router.get("/ai/ip-check", async (req: Request, res: Response) => {
   if (!req.isAuthenticated()) { res.status(401).json({ error: "Unauthorized" }); return; }
 
-  const ip = clientIpFrom(req).replace(/^::ffff:/, "");
+  const ip = clientIpFrom(req);
 
   // Always mask IP for display
   const ipParts = ip.split(".");
