@@ -251,7 +251,9 @@ router.get("/track/postback", async (req: Request, res: Response) => {
       icon: "/logos/winwi-logo.svg",
       tag: "offer-completed",
       url: "/dashboard",
-    }).catch(() => {});
+    }).catch((err) => {
+      logger.warn({ err, userId: click.userId }, "tracking: push notification failed (non-critical)");
+    });
 
     // Real-time AI fraud scoring (fire-and-forget, non-blocking)
     (async () => {

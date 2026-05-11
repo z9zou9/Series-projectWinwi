@@ -30,6 +30,21 @@ router.get("/notifications", async (req: Request, res: Response) => {
   res.json({ items, total, page, limit, unreadCount });
 });
 
+router.put("/notifications/read-all", async (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  const userId = req.user.id;
+
+  await db
+    .update(notificationsTable)
+    .set({ isRead: true })
+    .where(eq(notificationsTable.userId, userId));
+
+  res.json({ success: true });
+});
+
 router.put("/notifications/:notificationId/read", async (req: Request, res: Response) => {
   if (!req.isAuthenticated()) {
     res.status(401).json({ error: "Unauthorized" });
@@ -50,21 +65,6 @@ router.put("/notifications/:notificationId/read", async (req: Request, res: Resp
   }
 
   res.json(updated);
-});
-
-router.put("/notifications/read-all", async (req: Request, res: Response) => {
-  if (!req.isAuthenticated()) {
-    res.status(401).json({ error: "Unauthorized" });
-    return;
-  }
-  const userId = req.user.id;
-
-  await db
-    .update(notificationsTable)
-    .set({ isRead: true })
-    .where(eq(notificationsTable.userId, userId));
-
-  res.json({ success: true });
 });
 
 export default router;

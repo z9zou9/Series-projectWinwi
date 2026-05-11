@@ -14,6 +14,10 @@ import { sendPushToUser } from "./push.js";
 // Fire-and-forget: insert an in-app notification and send a push when an offer
 // is credited via any postback handler. Never throws — non-critical.
 async function notifyEarned(userId: string, netUsd: number, offerName: string): Promise<void> {
+  if (!userId) {
+    logger.warn({ offerName, netUsd }, "notifyEarned: skipping — userId is empty");
+    return;
+  }
   try {
     await db.insert(notificationsTable).values({
       userId,
@@ -27,9 +31,11 @@ async function notifyEarned(userId: string, netUsd: number, offerName: string): 
       icon: "/logos/winwi-logo.svg",
       tag: "offer-completed",
       url: "/dashboard",
-    }).catch(() => {});
-  } catch {
-    // Non-critical — don't fail the postback if notification insert fails.
+    }).catch((err) => {
+      logger.warn({ err, userId, offerName }, "notifyEarned: push notification failed (non-critical)");
+    });
+  } catch (err) {
+    logger.warn({ err, userId, offerName, netUsd }, "notifyEarned: DB notification insert failed (non-critical)");
   }
 }
 

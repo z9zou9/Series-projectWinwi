@@ -96,6 +96,8 @@ export function usePushNotifications(isLoggedIn: boolean): void {
         const publicKey = await getVapidPublicKey();
         if (!publicKey) return;
 
+        // scope: `${BASE}/` resolves to `/` when app is at root (BASE = ""),
+        // ensuring the service worker covers the full origin as expected.
         const reg = await navigator.serviceWorker.register(`${BASE}/sw.js`, { scope: `${BASE}/` });
         await navigator.serviceWorker.ready;
 

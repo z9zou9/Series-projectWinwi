@@ -103,6 +103,8 @@ async function dispatchPush(
       const err = r.reason as { statusCode?: number };
       if (err?.statusCode === 410 || err?.statusCode === 404) {
         expiredEndpoints.push(subs[i].endpoint);
+      } else {
+        logger.warn({ err, context, endpoint: subs[i]?.endpoint }, "Push send failed (transient error)");
       }
     }
   }
