@@ -10,6 +10,7 @@ import { applyOfferwallRate, convertNetworkPayoutToUsd } from "../lib/offerwallR
 import { readOfferwallPartnerSettings } from "../lib/offerwallPartnerSettings.js";
 import { computeLevel, MIN_LEVEL_FOR_ADTOWALL } from "../lib/userLevel.js";
 import { sendPushToUser } from "./push.js";
+import { pushSseEvent } from "../lib/sseManager.js";
 
 // Fire-and-forget: insert an in-app notification and send a push when an offer
 // is credited via any postback handler. Never throws — non-critical.
@@ -25,6 +26,8 @@ async function notifyEarned(userId: string, netUsd: number, offerName: string): 
       message: `You earned $${netUsd.toFixed(2)} from completing "${offerName}"`,
       type: "success",
     });
+    // Push a real-time SSE event so any open tab gets instant bell update
+    pushSseEvent(userId, "notification", { type: "earned", netUsd, offerName });
     sendPushToUser(userId, {
       title: "🎉 Offer Completed!",
       body: `You earned $${netUsd.toFixed(2)} from "${offerName}" — keep it up!`,

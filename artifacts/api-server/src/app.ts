@@ -154,6 +154,10 @@ const generalLimiter = rateLimit({
   legacyHeaders: false,
   message: { success: false, message: "Too many requests" },
   keyGenerator: (req) => clientIpFrom(req),
+  // SSE stream is a long-lived connection — exclude it from request-count limits.
+  // The limiter is mounted at /api, so Express strips that prefix: req.path is
+  // /notifications/stream, not /api/notifications/stream.
+  skip: (req) => req.path === "/notifications/stream",
 });
 
 // Contact form limiter — prevents spam flooding

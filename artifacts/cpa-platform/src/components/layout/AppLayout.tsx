@@ -16,6 +16,7 @@ import { LevelLegendCelebration } from "../LevelLegendCelebration";
 import { OfferwallProvider } from "@/contexts/OfferwallContext";
 import { WinWiAI } from "../WinWiAI";
 import { useTheme } from "@/lib/theme";
+import { useNotificationStream } from "@/hooks/useNotificationStream";
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -46,6 +47,7 @@ export function AppLayout({ children, requireAdmin = false }: AppLayoutProps) {
   const { show: showLevelIntro, dismiss: dismissLevelIntro } = useLevelIntro();
   const { isLegend, dismissLegend } = useUserLevel();
   const { theme } = useTheme();
+  useNotificationStream();
   const isGlass = theme === "glass";
 
   if (isLoading) {

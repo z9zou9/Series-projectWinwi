@@ -16,7 +16,7 @@ const THEME_META: Record<string, { icon: typeof Sun; label: string; next: string
 export function Header() {
   const { user } = useAuth();
   const { data: balanceData } = useGetMyBalance({ query: { refetchInterval: 15_000 } });
-  const { data: notifData } = useListMyNotifications({ unread: true }, { query: { refetchInterval: 15_000 } });
+  const { data: notifData } = useListMyNotifications({ unread: true }, { query: { refetchInterval: 30_000 } });
   const { theme, toggle } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
   const [iconKey, setIconKey] = useState(0);

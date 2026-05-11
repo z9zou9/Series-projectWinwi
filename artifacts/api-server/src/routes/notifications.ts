@@ -1,8 +1,47 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { db, notificationsTable } from "@workspace/db";
 import { eq, and, count, desc } from "drizzle-orm";
+import { registerSseClient, pushSseEvent } from "../lib/sseManager";
+
+export { pushSseEvent };
 
 const router: IRouter = Router();
+
+router.get("/notifications/stream", (req: Request, res: Response) => {
+  if (!req.isAuthenticated()) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  const userId = req.user.id;
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+
+  res.write("event: connected\ndata: {}\n\n");
+
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(": heartbeat\n\n");
+    } catch {
+      clearInterval(heartbeat);
+    }
+  }, 25_000);
+
+  const unregister = registerSseClient(userId, res);
+
+  const cleanup = () => {
+    clearInterval(heartbeat);
+    unregister();
+    if (!res.writableEnded) res.end();
+  };
+
+  req.on("close", cleanup);
+  req.on("aborted", cleanup);
+});
 
 router.get("/notifications", async (req: Request, res: Response) => {
   if (!req.isAuthenticated()) {
