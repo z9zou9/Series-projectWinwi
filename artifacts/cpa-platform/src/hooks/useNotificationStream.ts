@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@workspace/replit-auth-web";
+import { toast } from "@/hooks/use-toast";
 
 const SSE_URL = "/api/notifications/stream";
 const QUERY_KEY = ["/api/notifications"];
@@ -28,8 +29,20 @@ export function useNotificationStream(): void {
         retryDelayRef.current = 1_000;
       });
 
-      es.addEventListener("notification", () => {
+      es.addEventListener("notification", (e: MessageEvent) => {
         queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+
+        try {
+          const data = JSON.parse(e.data) as { offerName?: string; netUsd?: number };
+          if (data.offerName && data.netUsd != null) {
+            toast({
+              title: "🎉 Offer credited!",
+              description: `You earned $${data.netUsd.toFixed(2)} from ${data.offerName}`,
+              duration: 6000,
+            });
+          }
+        } catch {
+        }
       });
 
       es.onerror = () => {
