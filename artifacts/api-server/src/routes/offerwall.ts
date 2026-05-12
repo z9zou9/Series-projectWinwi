@@ -942,15 +942,28 @@ router.post("/postback/offery", async (req: Request, res: Response) => {
 // Pixylabs (Skylup/Swaarm) sends GET to:
 //   /api/postback/pixylabs?uid=...&payout=...&txid=...&offer_id=...&offer_name=...&event=...
 // `payout` is in USD ("theyGetInDollars"). Dedupe by `txid` (clickId "pixylabs:<tx>").
-// Authentication: IP allowlist via PIXYLABS_ALLOWED_IPS (comma-separated).
+// Authentication (first match wins):
+//   1. IP allowlist via PIXYLABS_ALLOWED_IPS (comma-separated) — preferred.
+//   2. Static API key: include ?key=<PIXYLABS_API_KEY> in the postback URL
+//      configured in the Pixylabs dashboard. Used when IPs are unknown.
+// Fail-closed: if neither is configured, all postbacks are rejected.
 router.get("/postback/pixylabs", async (req: Request, res: Response) => {
-  if (!isPartnerIpAllowed(req, "PIXYLABS_ALLOWED_IPS")) {
-    logger.warn({ ip: req.ip }, "Pixylabs postback rejected: IP not in allowlist or allowlist not configured");
+  const q = req.query as Record<string, string | undefined>;
+
+  const ipAllowed = isPartnerIpAllowed(req, "PIXYLABS_ALLOWED_IPS");
+  const apiKey = cfg("PIXYLABS_API_KEY");
+  const keyParam = q.key ?? "";
+  const keyAllowed = apiKey.length > 0 && keyParam.length > 0 &&
+    keyParam.length === apiKey.length &&
+    timingSafeEqual(Buffer.from(keyParam, "utf8"), Buffer.from(apiKey, "utf8"));
+
+  if (!ipAllowed && !keyAllowed) {
+    logger.warn({ ip: req.ip, hasKey: !!keyParam },
+      "Pixylabs postback rejected: IP not in allowlist and key missing/wrong");
     res.status(401).type("text/plain").send("UNAUTHORIZED");
     return;
   }
 
-  const q = req.query as Record<string, string | undefined>;
   const userId    = q.uid;
   const payoutRaw = q.payout;
   const txid      = q.txid;
