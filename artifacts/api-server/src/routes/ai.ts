@@ -636,6 +636,7 @@ async function fetchUserContext(userId: string) {
       balance: userProfilesTable.balance,
       totalEarned: userProfilesTable.totalEarned,
       status: userProfilesTable.status,
+      isAdmin: userProfilesTable.isAdmin,
     })
       .from(userProfilesTable)
       .where(eq(userProfilesTable.userId, userId))
@@ -801,6 +802,7 @@ router.get("/ai/context", async (req: Request, res: Response) => {
   const userId = (req.user as { id: string }).id;
   const rawIp = clientIpFrom(req);
   const [userCtx, ipData] = await Promise.all([fetchUserContext(userId).catch(() => null), lookupIp(rawIp)]);
+  const isAdmin = userCtx?.profile?.isAdmin === true;
   res.json({
     balance: userCtx?.profile ? parseFloat(userCtx.profile.balance) : 0,
     totalEarned: userCtx?.profile ? parseFloat(userCtx.profile.totalEarned) : 0,
@@ -810,11 +812,11 @@ router.get("/ai/context", async (req: Request, res: Response) => {
     countryCode: ipData?.countryCode ?? "",
     city: ipData?.city ?? "",
     isp: ipData?.isp ?? "",
-    isProxy: ipData?.isProxy ?? false,
-    isHosting: ipData?.isHosting ?? false,
+    isProxy: isAdmin ? false : (ipData?.isProxy ?? false),
+    isHosting: isAdmin ? false : (ipData?.isHosting ?? false),
     isMobile: ipData?.isMobile ?? false,
-    riskScore: ipData?.riskScore ?? "low",
-    riskReason: ipData?.riskReason ?? "",
+    riskScore: isAdmin ? "low" : (ipData?.riskScore ?? "low"),
+    riskReason: isAdmin ? "Admin account — no restrictions" : (ipData?.riskReason ?? ""),
     ip: rawIp,
   });
 });
@@ -856,6 +858,9 @@ router.post("/ai/chat", async (req: Request, res: Response) => {
       getActiveNetworks().catch(() => [] as string[]),
     ]);
 
+    // Admins are exempt from IP risk scoring (they often connect from datacenter IPs)
+    const isAdminUser = userCtx?.profile?.isAdmin === true;
+
     // Kick off a background refresh of offer intelligence (non-blocking)
     maybeRefreshOfferIntelligence();
 
@@ -869,8 +874,11 @@ router.post("/ai/chat", async (req: Request, res: Response) => {
 
     const contextBlock = buildContextBlock({
       userId, country: ip.country, countryCode: ip.countryCode, city: ip.city, isp: ip.isp,
-      device, isMobile: ip.isMobile, isProxy: ip.isProxy, isHosting: ip.isHosting,
-      riskScore: ip.riskScore, riskReason: ip.riskReason,
+      device, isMobile: ip.isMobile,
+      isProxy: isAdminUser ? false : ip.isProxy,
+      isHosting: isAdminUser ? false : ip.isHosting,
+      riskScore: isAdminUser ? "low" : ip.riskScore,
+      riskReason: isAdminUser ? "Admin account — no restrictions" : ip.riskReason,
       profile: userCtx?.profile ?? null,
       recentConversions: userCtx?.recentConversions ?? [],
       recentClicks: userCtx?.recentClicks ?? [],
