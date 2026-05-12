@@ -54,12 +54,25 @@ async function getCallerLevel(userId: string): Promise<number> {
 // Returns true if the request IP is in the comma-separated allowlist stored in
 // the given env var. Returns false (reject) if the env var is absent or empty
 // (fail-closed: an unconfigured allowlist blocks all requests, not none).
+// Use for networks that provide signature-based auth AND support IP allowlisting.
 function isPartnerIpAllowed(req: Request, allowlistEnvVar: CfgKey): boolean {
   const allowlist = cfg(allowlistEnvVar);
   if (!allowlist) return false;
   const clientIp = (req.ip ?? "").replace(/^::ffff:/, "");
   const allowed = allowlist.split(",").map((s) => s.trim()).filter(Boolean);
   return allowed.includes(clientIp);
+}
+
+// Returns false (reject) only when an allowlist IS configured and the IP is NOT
+// in it. When no allowlist is configured, allows the request through — matching
+// pre-security behaviour for networks that have no signature scheme.
+// Use for networks like Pixylabs, Ovnix, ClickWall that have no signature.
+function isPartnerIpBlocked(req: Request, allowlistEnvVar: CfgKey): boolean {
+  const allowlist = cfg(allowlistEnvVar);
+  if (!allowlist) return false; // no allowlist configured → open (original behaviour)
+  const clientIp = (req.ip ?? "").replace(/^::ffff:/, "");
+  const allowed = allowlist.split(",").map((s) => s.trim()).filter(Boolean);
+  return !allowed.includes(clientIp);
 }
 
 async function trackOfferwallOpen(userId: string, network: string): Promise<void> {
@@ -723,10 +736,11 @@ router.get("/offerwall/urls", async (req: Request, res: Response) => {
 // For multi-task offers AdToWall sends one postback per task, reusing the same
 // transaction_id but issuing a unique conversion_id per task. We dedupe by
 // conversion_id when present, falling back to transaction_id for legacy calls.
-// Authentication: IP allowlist via ADTOWALL_ALLOWED_IPS (comma-separated).
+// Authentication: optional IP allowlist via ADTOWALL_ALLOWED_IPS. No signature
+// available — open by default; configure IPs to tighten when known.
 router.get("/postback/adtowall", async (req: Request, res: Response) => {
-  if (!isPartnerIpAllowed(req, "ADTOWALL_ALLOWED_IPS")) {
-    logger.warn({ ip: req.ip }, "AdToWall postback rejected: IP not in allowlist or allowlist not configured");
+  if (isPartnerIpBlocked(req, "ADTOWALL_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "AdToWall postback rejected: IP not in configured allowlist");
     res.status(401).type("text/plain").send("UNAUTHORIZED");
     return;
   }
@@ -942,28 +956,16 @@ router.post("/postback/offery", async (req: Request, res: Response) => {
 // Pixylabs (Skylup/Swaarm) sends GET to:
 //   /api/postback/pixylabs?uid=...&payout=...&txid=...&offer_id=...&offer_name=...&event=...
 // `payout` is in USD ("theyGetInDollars"). Dedupe by `txid` (clickId "pixylabs:<tx>").
-// Authentication (first match wins):
-//   1. IP allowlist via PIXYLABS_ALLOWED_IPS (comma-separated) — preferred.
-//   2. Static API key: include ?key=<PIXYLABS_API_KEY> in the postback URL
-//      configured in the Pixylabs dashboard. Used when IPs are unknown.
-// Fail-closed: if neither is configured, all postbacks are rejected.
+// Authentication: optional IP allowlist via PIXYLABS_ALLOWED_IPS. No signature
+// available — open by default; configure IPs to tighten when known.
 router.get("/postback/pixylabs", async (req: Request, res: Response) => {
-  const q = req.query as Record<string, string | undefined>;
-
-  const ipAllowed = isPartnerIpAllowed(req, "PIXYLABS_ALLOWED_IPS");
-  const apiKey = cfg("PIXYLABS_API_KEY");
-  const keyParam = q.key ?? "";
-  const keyAllowed = apiKey.length > 0 && keyParam.length > 0 &&
-    keyParam.length === apiKey.length &&
-    timingSafeEqual(Buffer.from(keyParam, "utf8"), Buffer.from(apiKey, "utf8"));
-
-  if (!ipAllowed && !keyAllowed) {
-    logger.warn({ ip: req.ip, hasKey: !!keyParam },
-      "Pixylabs postback rejected: IP not in allowlist and key missing/wrong");
+  if (isPartnerIpBlocked(req, "PIXYLABS_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "Pixylabs postback rejected: IP not in configured allowlist");
     res.status(401).type("text/plain").send("UNAUTHORIZED");
     return;
   }
 
+  const q = req.query as Record<string, string | undefined>;
   const userId    = q.uid;
   const payoutRaw = q.payout;
   const txid      = q.txid;
@@ -1142,10 +1144,11 @@ router.get("/postback/adswedmedia", async (req: Request, res: Response) => {
 // Ovnix sends GET to /api/postback/ovnix?user_id=&payout=&txid=&offer_name=
 //   &status=&user_ip=&country=
 // Status: "1" = valid (credit), "2" = invalid (chargeback — subtract, floor at 0).
-// Authentication: IP allowlist via OVNIX_ALLOWED_IPS (comma-separated).
+// Authentication: optional IP allowlist via OVNIX_ALLOWED_IPS. No signature
+// available — open by default; configure IPs to tighten when known.
 router.get("/postback/ovnix", async (req: Request, res: Response) => {
-  if (!isPartnerIpAllowed(req, "OVNIX_ALLOWED_IPS")) {
-    logger.warn({ ip: req.ip }, "Ovnix postback rejected: IP not in allowlist or allowlist not configured");
+  if (isPartnerIpBlocked(req, "OVNIX_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "Ovnix postback rejected: IP not in configured allowlist");
     res.status(401).type("text/plain").send("UNAUTHORIZED");
     return;
   }
@@ -1624,10 +1627,11 @@ router.get("/postback/playtime", async (req: Request, res: Response) => {
 // GET /api/postback/clickwall?user_id=...&payout=...&amount=...&offer_name=...
 //   &user_ip=...&txid=...
 // payout = USD; amount = virtual currency.
-// Authentication: IP allowlist via CLICKWALL_ALLOWED_IPS (comma-separated).
+// Authentication: optional IP allowlist via CLICKWALL_ALLOWED_IPS. No signature
+// available — open by default; configure IPs to tighten when known.
 router.get("/postback/clickwall", async (req: Request, res: Response) => {
-  if (!isPartnerIpAllowed(req, "CLICKWALL_ALLOWED_IPS")) {
-    logger.warn({ ip: req.ip }, "ClickWall postback rejected: IP not in allowlist or allowlist not configured");
+  if (isPartnerIpBlocked(req, "CLICKWALL_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "ClickWall postback rejected: IP not in configured allowlist");
     res.status(401).type("text/plain").send("UNAUTHORIZED");
     return;
   }
