@@ -28,6 +28,8 @@ async function notifyEarned(userId: string, netUsd: number, offerName: string): 
     });
     // Push a real-time SSE event so any open tab gets instant bell update
     pushSseEvent(userId, "notification", { type: "earned", netUsd, offerName });
+    // Also signal that the balance has changed so the wallet widget refreshes
+    pushSseEvent(userId, "balance_updated", { delta: netUsd });
     sendPushToUser(userId, {
       title: "🎉 Offer Completed!",
       body: `You earned $${netUsd.toFixed(2)} from "${offerName}" — keep it up!`,

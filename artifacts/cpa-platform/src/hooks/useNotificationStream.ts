@@ -5,6 +5,8 @@ import { toast } from "@/hooks/use-toast";
 
 const SSE_URL = "/api/notifications/stream";
 const QUERY_KEY = ["/api/notifications"];
+const BALANCE_QUERY_KEY = ["/api/users/me/balance"];
+const WITHDRAWALS_QUERY_KEY = ["/api/withdrawals"];
 
 export function useNotificationStream(): void {
   const queryClient = useQueryClient();
@@ -39,6 +41,32 @@ export function useNotificationStream(): void {
               title: "🎉 Offer credited!",
               description: `You earned $${data.netUsd.toFixed(2)} from ${data.offerName}`,
               duration: 6000,
+            });
+          }
+        } catch {
+        }
+      });
+
+      es.addEventListener("balance_updated", () => {
+        queryClient.invalidateQueries({ queryKey: BALANCE_QUERY_KEY });
+      });
+
+      es.addEventListener("withdrawal_updated", (e: MessageEvent) => {
+        queryClient.invalidateQueries({ queryKey: WITHDRAWALS_QUERY_KEY });
+
+        try {
+          const data = JSON.parse(e.data) as { status?: string; amount?: number };
+          if (data.status === "approved") {
+            toast({
+              title: "Withdrawal Approved",
+              description: `Your withdrawal of $${data.amount?.toFixed(2) ?? "–"} has been approved.`,
+              duration: 6000,
+            });
+          } else if (data.status === "rejected") {
+            toast({
+              title: "Withdrawal Rejected",
+              description: `Your withdrawal of $${data.amount?.toFixed(2) ?? "–"} was rejected. Your balance has been refunded.`,
+              duration: 8000,
             });
           }
         } catch {

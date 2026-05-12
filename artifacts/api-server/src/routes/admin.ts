@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import type { AuthUser } from "@workspace/api-zod";
 import { logger } from "../lib/logger";
+import { pushSseEvent } from "../lib/sseManager.js";
 import { getAllSettings, setCfg } from "../lib/config.js";
 import {
   db,
@@ -463,22 +464,32 @@ router.put("/admin/withdrawals/:withdrawalId/status", async (req: Request, res: 
     return;
   }
 
+  const withdrawalAmount = parseFloat(String(withdrawal.amount));
+
   if (status === "rejected") {
-    const amount = parseFloat(String(withdrawal.amount));
     await db.insert(notificationsTable).values({
       userId: withdrawal.userId,
       title: "Withdrawal Rejected",
-      message: `Your withdrawal of $${amount.toFixed(2)} was rejected. ${note ? `Reason: ${note}` : ""}`,
+      message: `Your withdrawal of $${withdrawalAmount.toFixed(2)} was rejected. ${note ? `Reason: ${note}` : ""}`,
       type: "error",
     });
+    // Balance was refunded — tell the wallet widget to refresh immediately
+    pushSseEvent(withdrawal.userId, "balance_updated", { delta: withdrawalAmount });
   } else if (status === "approved") {
     await db.insert(notificationsTable).values({
       userId: withdrawal.userId,
       title: "Withdrawal Approved",
-      message: `Your withdrawal of $${parseFloat(String(withdrawal.amount)).toFixed(2)} has been approved and is being processed.`,
+      message: `Your withdrawal of $${withdrawalAmount.toFixed(2)} has been approved and is being processed.`,
       type: "success",
     });
   }
+
+  // Notify the user's withdrawals page of the status change in real time
+  pushSseEvent(withdrawal.userId, "withdrawal_updated", {
+    id: withdrawal.id,
+    status,
+    amount: withdrawalAmount,
+  });
 
   await db.insert(adminLogsTable).values({
     adminId: adminUser.id,

@@ -96,7 +96,7 @@ function useSlotBalance(target: number) {
 export default function Withdrawals() {
   const queryClient = useQueryClient();
   const { data: balanceData } = useGetMyBalance();
-  const { data: withdrawals, isLoading } = useListMyWithdrawals();
+  const { data: withdrawals, isLoading } = useListMyWithdrawals(undefined, { query: { refetchInterval: 30_000 } });
   const createWithdrawal = useCreateWithdrawal();
 
   const [rightTab, setRightTab] = useState<"history" | "coupon">("coupon");
