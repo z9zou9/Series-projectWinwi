@@ -1246,6 +1246,74 @@ router.put("/admin/offerwall-rates", async (req: Request, res: Response) => {
   res.json({ rates: current });
 });
 
+// ── Offerwall Deductions ──────────────────────────────────────────────────────
+// Shape: { [network]: number } where number ∈ [0, 100] is the percentage of
+// gross revenue that the network charges as their platform fee (their cut).
+// Default = 0 (no deduction). Used in net-profit to derive the real net profit.
+
+const OFFERWALL_DEDUCTIONS_KEY = "offerwall_deductions";
+
+async function readOfferwallDeductions(): Promise<OfferwallRatesMap> {
+  const [row] = await db
+    .select()
+    .from(platformSettingsTable)
+    .where(eq(platformSettingsTable.key, OFFERWALL_DEDUCTIONS_KEY));
+  const stored = (row?.value && typeof row.value === "object" && !Array.isArray(row.value))
+    ? (row.value as Record<string, unknown>)
+    : {};
+  const result: OfferwallRatesMap = {};
+  for (const net of OFFERWALL_NETWORKS) {
+    const v = clampPct(stored[net]);
+    result[net] = v === null ? 0 : v;
+  }
+  return result;
+}
+
+router.get("/admin/offerwall-deductions", async (req: Request, res: Response) => {
+  if (!(await requireAdmin(req, res))) return;
+  const deductions = await readOfferwallDeductions();
+  res.json({ deductions, networks: OFFERWALL_NETWORKS });
+});
+
+router.put("/admin/offerwall-deductions", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const body = req.body as { deductions?: unknown };
+  if (!body.deductions || typeof body.deductions !== "object" || Array.isArray(body.deductions)) {
+    res.status(400).json({ error: "deductions must be an object keyed by network" });
+    return;
+  }
+  const incoming = body.deductions as Record<string, unknown>;
+  const current = await readOfferwallDeductions();
+  for (const [net, val] of Object.entries(incoming)) {
+    if (!(OFFERWALL_NETWORKS as readonly string[]).includes(net)) {
+      res.status(400).json({ error: `Unknown network: ${net}` });
+      return;
+    }
+    const pct = clampPct(val);
+    if (pct === null) {
+      res.status(400).json({ error: `${net}: deduction must be a number between 0 and 100` });
+      return;
+    }
+    current[net] = pct;
+  }
+  await db
+    .insert(platformSettingsTable)
+    .values({ key: OFFERWALL_DEDUCTIONS_KEY, value: current })
+    .onConflictDoUpdate({
+      target: platformSettingsTable.key,
+      set: { value: current },
+    });
+  await db.insert(adminLogsTable).values({
+    adminId: admin.id,
+    action: "update_offerwall_deductions",
+    targetType: "platform_settings",
+    details: { updated: Object.keys(incoming), deductions: current },
+  });
+  logger.info({ updated: Object.keys(incoming), adminId: admin.id }, "Offerwall deductions updated");
+  res.json({ deductions: current });
+});
+
 // ── Net Profit Analytics ──────────────────────────────────────────────────────
 // Calculates gross revenue, user payouts, and platform profit per network
 // using current configured rates to back-calculate from stored net amounts.
@@ -1282,7 +1350,7 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
     from = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 1));
   }
 
-  // Load current rates from DB (authoritative source)
+  // Load current rates + deductions from DB (authoritative source)
   const [ratesRow] = await db.select().from(platformSettingsTable).where(eq(platformSettingsTable.key, "offerwall_rates"));
   const rates: Record<string, number> = {};
   if (ratesRow?.value && typeof ratesRow.value === "object" && !Array.isArray(ratesRow.value)) {
@@ -1291,6 +1359,7 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
       if (isFinite(n)) rates[k] = Math.max(0, Math.min(100, n));
     }
   }
+  const deductions = await readOfferwallDeductions();
 
   // Query conversions grouped by network source
   const convRows = await db
@@ -1324,10 +1393,14 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
       const netEarned = parseFloat(String(row.totalAmount));
       const rate = rates[network] ?? 100;
       // grossRevenue = netEarned / (rate/100)  →  what the network paid us
-      // profit = grossRevenue - netEarned       →  our margin
+      // profit = grossRevenue - netEarned       →  our raw margin
       const gross = rate > 0 ? (netEarned * 100) / rate : netEarned;
       const profit = gross - netEarned;
       const margin = gross > 0 ? (profit / gross) * 100 : 0;
+      // deduction = network platform fee (% of gross they charge us)
+      const deductionPct = deductions[network] ?? 0;
+      const deductionAmount = gross * (deductionPct / 100);
+      const realProfit = profit - deductionAmount;
       return {
         network,
         rate,
@@ -1336,6 +1409,9 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
         grossRevenue: parseFloat(gross.toFixed(4)),
         profit: parseFloat(profit.toFixed(4)),
         margin: parseFloat(margin.toFixed(2)),
+        deductionPct,
+        deductionAmount: parseFloat(deductionAmount.toFixed(4)),
+        realProfit: parseFloat(realProfit.toFixed(4)),
       };
     })
     .sort((a, b) => b.grossRevenue - a.grossRevenue);
@@ -1343,6 +1419,8 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
   const totalNetEarned = networks.reduce((s, n) => s + n.netEarned, 0);
   const totalGross = networks.reduce((s, n) => s + n.grossRevenue, 0);
   const totalProfit = networks.reduce((s, n) => s + n.profit, 0);
+  const totalDeduction = networks.reduce((s, n) => s + n.deductionAmount, 0);
+  const totalRealProfit = networks.reduce((s, n) => s + n.realProfit, 0);
   const totalConversions = networks.reduce((s, n) => s + n.conversions, 0);
   const withdrawalsApproved = parseFloat(parseFloat(String(wdResult?.total ?? "0")).toFixed(4));
 
@@ -1357,9 +1435,11 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
       grossRevenue: parseFloat(totalGross.toFixed(4)),
       profit: parseFloat(totalProfit.toFixed(4)),
       margin: totalGross > 0 ? parseFloat(((totalProfit / totalGross) * 100).toFixed(2)) : 0,
+      totalDeduction: parseFloat(totalDeduction.toFixed(4)),
+      realProfit: parseFloat(totalRealProfit.toFixed(4)),
     },
     withdrawalsApproved,
-    netAfterWithdrawals: parseFloat((totalProfit - withdrawalsApproved).toFixed(4)),
+    netAfterWithdrawals: parseFloat((totalRealProfit - withdrawalsApproved).toFixed(4)),
   });
 });
 

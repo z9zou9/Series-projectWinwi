@@ -2,7 +2,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { useState, useEffect, useCallback } from "react";
 import {
   TrendingUp, DollarSign, BarChart3, Calendar, RefreshCw,
-  ArrowLeftRight, AlertCircle, Info,
+  ArrowLeftRight, AlertCircle, Info, Scissors,
 } from "lucide-react";
 
 const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
@@ -19,7 +19,7 @@ const NETWORK_LABELS: Record<string, { name: string; color: string }> = {
   playtime:    { name: "Playtime",    color: "#a855f7" },
   clickwall:   { name: "Clickwall",   color: "#f97316" },
   pubscale:    { name: "PubScale",    color: "#14b8a6" },
-  gemiad:      { name: "GemiAd",     color: "#7c3aed" },
+  gemiad:      { name: "GemiAd",      color: "#7c3aed" },
   flexwall:    { name: "FlexWall",    color: "#ec4899" },
   mmwall:      { name: "MMWall",      color: "#0ea5e9" },
   adtogame:    { name: "AdToGame",    color: "#10b981" },
@@ -47,6 +47,9 @@ type NetworkRow = {
   grossRevenue: number;
   profit: number;
   margin: number;
+  deductionPct: number;
+  deductionAmount: number;
+  realProfit: number;
 };
 
 type ProfitData = {
@@ -60,6 +63,8 @@ type ProfitData = {
     grossRevenue: number;
     profit: number;
     margin: number;
+    totalDeduction: number;
+    realProfit: number;
   };
   withdrawalsApproved: number;
   netAfterWithdrawals: number;
@@ -99,9 +104,11 @@ export default function AdminNetProfit() {
     if (p !== "custom") fetchProfit(p);
   }
 
+  const totals = profitData?.totals;
+
   return (
     <AppLayout requireAdmin>
-      <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+      <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
 
         {/* Header */}
         <div className="flex items-center gap-3 mb-2">
@@ -113,7 +120,7 @@ export default function AdminNetProfit() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-white">Net Profit</h1>
-            <p className="text-sm text-white/50">Your gross revenue, user payouts, and platform margin per network</p>
+            <p className="text-sm text-white/50">Gross revenue, network deductions, user payouts and real net profit per network</p>
           </div>
         </div>
 
@@ -124,10 +131,10 @@ export default function AdminNetProfit() {
         >
           <Info size={15} className="text-emerald-400 mt-0.5 shrink-0" />
           <p className="text-xs text-white/65 leading-relaxed">
-            Formula: if a network rate is <span className="text-white/90 font-mono">70%</span> and the user earned{" "}
-            <span className="text-white/90 font-mono">$5</span>, the 100% gross = <span className="text-white/90 font-mono">($5 × 100) ÷ 70 = $7.14</span>.
-            Your profit = <span className="text-emerald-400 font-mono">$7.14 − $5 = $2.14</span>.
-            Gross is back-calculated from current configured rates.
+            <span className="text-white/90 font-semibold">Gross Revenue</span> is back-calculated from user earnings ÷ share rate.{" "}
+            <span className="text-white/90 font-semibold">Network Deduction</span> is the platform fee the network charges (% of gross) — set it per network in{" "}
+            <a href="/admin/offerwall-rates" className="text-emerald-400 underline underline-offset-2">Offerwall Rates</a>.{" "}
+            <span className="text-white/90 font-semibold">Real Net Profit</span> = Gross − User Payouts − Network Fees.
           </p>
         </div>
 
@@ -194,56 +201,78 @@ export default function AdminNetProfit() {
 
         {loading && !profitData ? (
           <div className="py-20 text-center text-gray-500 text-sm">Loading…</div>
-        ) : profitData ? (
+        ) : profitData && totals ? (
           <>
             {/* Summary cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                {
-                  label: "Gross Revenue",
-                  value: fmtUsd(profitData.totals.grossRevenue),
-                  sub: `${profitData.totals.conversions.toLocaleString()} conversions`,
-                  color: "#06b6d4",
-                  icon: <BarChart3 size={16} />,
-                },
-                {
-                  label: "User Payouts",
-                  value: fmtUsd(profitData.totals.netEarned),
-                  sub: `${(100 - profitData.totals.margin).toFixed(1)}% of gross`,
-                  color: "#a855f7",
-                  icon: <DollarSign size={16} />,
-                },
-                {
-                  label: "Platform Profit",
-                  value: fmtUsd(profitData.totals.profit),
-                  sub: `${profitData.totals.margin.toFixed(1)}% margin`,
-                  color: "#22c55e",
-                  icon: <TrendingUp size={16} />,
-                },
-                {
-                  label: "Net Cash Flow",
-                  value: fmtUsd(profitData.totals.grossRevenue - profitData.withdrawalsApproved),
-                  sub: `${fmtUsd(profitData.withdrawalsApproved)} paid out`,
-                  color: (profitData.totals.grossRevenue - profitData.withdrawalsApproved) >= 0 ? "#22c55e" : "#ef4444",
-                  icon: <ArrowLeftRight size={16} />,
-                },
-              ].map(card => (
-                <div
-                  key={card.label}
-                  className="p-5 rounded-2xl"
-                  style={{
-                    background: "rgba(255,255,255,0.04)",
-                    border: "1px solid rgba(255,255,255,0.09)",
-                  }}
-                >
-                  <div className="flex items-center gap-2 mb-3" style={{ color: card.color }}>
-                    {card.icon}
-                    <span className="text-[11px] font-semibold uppercase tracking-wide">{card.label}</span>
-                  </div>
-                  <div className="text-2xl font-bold text-white tabular-nums">{card.value}</div>
-                  <div className="text-xs text-gray-500 mt-1">{card.sub}</div>
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+              {/* Gross Revenue */}
+              <div className="p-4 rounded-2xl" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)" }}>
+                <div className="flex items-center gap-2 mb-2.5" style={{ color: "#06b6d4" }}>
+                  <BarChart3 size={15} />
+                  <span className="text-[10px] font-semibold uppercase tracking-wide">Gross Revenue</span>
                 </div>
-              ))}
+                <div className="text-xl font-bold text-white tabular-nums">{fmtUsd(totals.grossRevenue)}</div>
+                <div className="text-xs text-gray-500 mt-1">{totals.conversions.toLocaleString()} conversions</div>
+              </div>
+
+              {/* User Payouts */}
+              <div className="p-4 rounded-2xl" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)" }}>
+                <div className="flex items-center gap-2 mb-2.5" style={{ color: "#a855f7" }}>
+                  <DollarSign size={15} />
+                  <span className="text-[10px] font-semibold uppercase tracking-wide">User Payouts</span>
+                </div>
+                <div className="text-xl font-bold text-white tabular-nums">{fmtUsd(totals.netEarned)}</div>
+                <div className="text-xs text-gray-500 mt-1">{(100 - totals.margin).toFixed(1)}% of gross</div>
+              </div>
+
+              {/* Network Fees */}
+              <div className="p-4 rounded-2xl" style={{ background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.20)" }}>
+                <div className="flex items-center gap-2 mb-2.5" style={{ color: "#f87171" }}>
+                  <Scissors size={15} />
+                  <span className="text-[10px] font-semibold uppercase tracking-wide">Network Fees</span>
+                </div>
+                <div className="text-xl font-bold text-red-300 tabular-nums">−{fmtUsd(totals.totalDeduction)}</div>
+                <div className="text-xs text-gray-500 mt-1">
+                  {totals.grossRevenue > 0
+                    ? ((totals.totalDeduction / totals.grossRevenue) * 100).toFixed(1)
+                    : "0.0"}% of gross
+                </div>
+              </div>
+
+              {/* Raw Margin */}
+              <div className="p-4 rounded-2xl" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)" }}>
+                <div className="flex items-center gap-2 mb-2.5" style={{ color: "#94a3b8" }}>
+                  <TrendingUp size={15} />
+                  <span className="text-[10px] font-semibold uppercase tracking-wide">Gross Margin</span>
+                </div>
+                <div className="text-xl font-bold text-white tabular-nums">{fmtUsd(totals.profit)}</div>
+                <div className="text-xs text-gray-500 mt-1">{totals.margin.toFixed(1)}% before fees</div>
+              </div>
+
+              {/* Real Net Profit */}
+              <div
+                className="p-4 rounded-2xl lg:col-span-1 col-span-2"
+                style={{
+                  background: totals.realProfit >= 0 ? "rgba(34,197,94,0.10)" : "rgba(239,68,68,0.10)",
+                  border: `1px solid ${totals.realProfit >= 0 ? "rgba(34,197,94,0.30)" : "rgba(239,68,68,0.30)"}`,
+                }}
+              >
+                <div className="flex items-center gap-2 mb-2.5" style={{ color: totals.realProfit >= 0 ? "#22c55e" : "#ef4444" }}>
+                  <ArrowLeftRight size={15} />
+                  <span className="text-[10px] font-semibold uppercase tracking-wide">Real Net Profit</span>
+                </div>
+                <div
+                  className="text-xl font-bold tabular-nums"
+                  style={{ color: totals.realProfit >= 0 ? "#4ade80" : "#f87171" }}
+                >
+                  {totals.realProfit >= 0 ? "+" : ""}{fmtUsd(totals.realProfit)}
+                </div>
+                <div className="text-xs text-gray-500 mt-1">
+                  {totals.grossRevenue > 0
+                    ? ((totals.realProfit / totals.grossRevenue) * 100).toFixed(1)
+                    : "0.0"}% true margin
+                </div>
+              </div>
             </div>
 
             {/* Per-network table */}
@@ -264,17 +293,19 @@ export default function AdminNetProfit() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr
-                        className="text-left"
-                        style={{ borderBottom: "1px solid rgba(255,255,255,0.07)" }}
-                      >
-                        <th className="px-5 py-3 text-xs text-gray-400 font-medium">Network</th>
-                        <th className="px-5 py-3 text-xs text-gray-400 font-medium text-right">Rate</th>
-                        <th className="px-5 py-3 text-xs text-gray-400 font-medium text-right">Conversions</th>
-                        <th className="px-5 py-3 text-xs text-gray-400 font-medium text-right">Gross Revenue</th>
-                        <th className="px-5 py-3 text-xs text-gray-400 font-medium text-right">User Earned</th>
-                        <th className="px-5 py-3 text-xs text-gray-400 font-medium text-right">Your Profit</th>
-                        <th className="px-5 py-3 text-xs text-gray-400 font-medium text-right">Margin</th>
+                      <tr className="text-left" style={{ borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
+                        <th className="px-4 py-3 text-xs text-gray-400 font-medium">Network</th>
+                        <th className="px-4 py-3 text-xs text-gray-400 font-medium text-right">Share</th>
+                        <th className="px-4 py-3 text-xs text-gray-400 font-medium text-right">Conv.</th>
+                        <th className="px-4 py-3 text-xs text-gray-400 font-medium text-right">Gross Rev.</th>
+                        <th className="px-4 py-3 text-xs text-gray-400 font-medium text-right">User Earned</th>
+                        <th className="px-4 py-3 text-xs text-gray-400 font-medium text-right">
+                          <span className="text-red-400/80">Deduction</span>
+                        </th>
+                        <th className="px-4 py-3 text-xs text-gray-400 font-medium text-right">Gross Profit</th>
+                        <th className="px-4 py-3 text-xs text-gray-400 font-medium text-right">
+                          <span className="text-emerald-400">Real Profit</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -286,7 +317,8 @@ export default function AdminNetProfit() {
                             className="transition-colors hover:bg-white/[0.025]"
                             style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}
                           >
-                            <td className="px-5 py-3.5">
+                            {/* Network */}
+                            <td className="px-4 py-3.5">
                               <div className="flex items-center gap-2.5">
                                 <span
                                   className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -295,40 +327,41 @@ export default function AdminNetProfit() {
                                 <span className="font-medium text-white">{meta.name}</span>
                               </div>
                             </td>
-                            <td className="px-5 py-3.5 text-right">
+                            {/* Share rate */}
+                            <td className="px-4 py-3.5 text-right">
                               <span className="text-xs font-mono text-gray-300">{row.rate}%</span>
                             </td>
-                            <td className="px-5 py-3.5 text-right text-sm text-gray-300 tabular-nums">
+                            {/* Conversions */}
+                            <td className="px-4 py-3.5 text-right text-sm text-gray-300 tabular-nums">
                               {row.conversions.toLocaleString()}
                             </td>
-                            <td className="px-5 py-3.5 text-right font-mono text-cyan-400 tabular-nums text-sm">
+                            {/* Gross Revenue */}
+                            <td className="px-4 py-3.5 text-right font-mono text-cyan-400 tabular-nums text-sm">
                               {fmtUsd(row.grossRevenue)}
                             </td>
-                            <td className="px-5 py-3.5 text-right font-mono text-gray-400 tabular-nums text-sm">
+                            {/* User Earned */}
+                            <td className="px-4 py-3.5 text-right font-mono text-gray-400 tabular-nums text-sm">
                               {fmtUsd(row.netEarned)}
                             </td>
-                            <td className="px-5 py-3.5 text-right font-mono tabular-nums text-sm">
-                              <span className={row.profit >= 0 ? "text-emerald-400" : "text-red-400"}>
-                                {row.profit >= 0 ? "+" : ""}{fmtUsd(row.profit)}
-                              </span>
+                            {/* Deduction */}
+                            <td className="px-4 py-3.5 text-right tabular-nums text-sm">
+                              {row.deductionPct > 0 ? (
+                                <div className="flex flex-col items-end gap-0.5">
+                                  <span className="font-mono text-red-400">−{fmtUsd(row.deductionAmount)}</span>
+                                  <span className="text-[10px] text-red-400/60 font-mono">{row.deductionPct}%</span>
+                                </div>
+                              ) : (
+                                <span className="text-gray-600 text-xs">—</span>
+                              )}
                             </td>
-                            <td className="px-5 py-3.5 text-right">
-                              <span
-                                className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold tabular-nums"
-                                style={{
-                                  background: row.margin >= 20
-                                    ? "rgba(34,197,94,0.15)"
-                                    : row.margin >= 5
-                                    ? "rgba(6,182,212,0.15)"
-                                    : "rgba(148,163,184,0.10)",
-                                  color: row.margin >= 20
-                                    ? "#4ade80"
-                                    : row.margin >= 5
-                                    ? "#22d3ee"
-                                    : "#94a3b8",
-                                }}
-                              >
-                                {row.margin.toFixed(1)}%
+                            {/* Gross Profit (before deduction) */}
+                            <td className="px-4 py-3.5 text-right font-mono tabular-nums text-sm text-gray-400">
+                              {fmtUsd(row.profit)}
+                            </td>
+                            {/* Real Profit */}
+                            <td className="px-4 py-3.5 text-right font-mono tabular-nums text-sm">
+                              <span className={row.realProfit >= 0 ? "text-emerald-400" : "text-red-400"}>
+                                {row.realProfit >= 0 ? "+" : ""}{fmtUsd(row.realProfit)}
                               </span>
                             </td>
                           </tr>
@@ -337,27 +370,25 @@ export default function AdminNetProfit() {
                     </tbody>
                     <tfoot>
                       <tr style={{ background: "rgba(255,255,255,0.03)", borderTop: "1px solid rgba(255,255,255,0.10)" }}>
-                        <td className="px-5 py-3.5 text-sm font-bold text-white" colSpan={2}>Total</td>
-                        <td className="px-5 py-3.5 text-right text-sm font-bold text-white tabular-nums">
-                          {profitData.totals.conversions.toLocaleString()}
+                        <td className="px-4 py-3.5 text-sm font-bold text-white" colSpan={2}>Total</td>
+                        <td className="px-4 py-3.5 text-right text-sm font-bold text-white tabular-nums">
+                          {totals.conversions.toLocaleString()}
                         </td>
-                        <td className="px-5 py-3.5 text-right font-mono font-bold text-cyan-400 tabular-nums text-sm">
-                          {fmtUsd(profitData.totals.grossRevenue)}
+                        <td className="px-4 py-3.5 text-right font-mono font-bold text-cyan-400 tabular-nums text-sm">
+                          {fmtUsd(totals.grossRevenue)}
                         </td>
-                        <td className="px-5 py-3.5 text-right font-mono font-bold text-gray-300 tabular-nums text-sm">
-                          {fmtUsd(profitData.totals.netEarned)}
+                        <td className="px-4 py-3.5 text-right font-mono font-bold text-gray-300 tabular-nums text-sm">
+                          {fmtUsd(totals.netEarned)}
                         </td>
-                        <td className="px-5 py-3.5 text-right font-mono font-bold tabular-nums text-sm">
-                          <span className={profitData.totals.profit >= 0 ? "text-emerald-400" : "text-red-400"}>
-                            {profitData.totals.profit >= 0 ? "+" : ""}{fmtUsd(profitData.totals.profit)}
-                          </span>
+                        <td className="px-4 py-3.5 text-right font-mono font-bold text-red-400 tabular-nums text-sm">
+                          {totals.totalDeduction > 0 ? `−${fmtUsd(totals.totalDeduction)}` : "—"}
                         </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <span
-                            className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold"
-                            style={{ background: "rgba(34,197,94,0.15)", color: "#4ade80" }}
-                          >
-                            {profitData.totals.margin.toFixed(1)}%
+                        <td className="px-4 py-3.5 text-right font-mono font-bold text-gray-400 tabular-nums text-sm">
+                          {fmtUsd(totals.profit)}
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-mono font-bold tabular-nums text-sm">
+                          <span className={totals.realProfit >= 0 ? "text-emerald-400" : "text-red-400"}>
+                            {totals.realProfit >= 0 ? "+" : ""}{fmtUsd(totals.realProfit)}
                           </span>
                         </td>
                       </tr>
@@ -367,18 +398,20 @@ export default function AdminNetProfit() {
               )}
             </div>
 
-            {/* Footnote */}
+            {/* Formula footnote */}
             <div
               className="flex items-start gap-3 p-4 rounded-xl text-sm"
               style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}
             >
               <ArrowLeftRight size={14} className="text-gray-500 mt-0.5 shrink-0" />
               <p className="text-gray-400 leading-relaxed">
+                <span className="text-white font-semibold">Real Net Profit</span>
+                {" "}= Gross Revenue − User Payouts − Network Fees ·{" "}
                 <span className="text-white font-semibold">Net Cash Flow</span>
-                {" "}= Gross Revenue received from networks − real cash paid out to users ·{" "}
-                <span className="text-white font-semibold">{fmtUsd(profitData.withdrawalsApproved)}</span>
-                {" "}withdrawn this period ·{" "}
-                <span className="text-white/50">Platform Profit is your true margin (gross − user share) · gross is back-calculated from current rates</span>
+                {" "}= Real Profit − approved withdrawals ({fmtUsd(profitData.withdrawalsApproved)} this period) ·{" "}
+                <span className="text-white/50">Gross is back-calculated from current rates · Set network fees in{" "}
+                  <a href="/admin/offerwall-rates" className="text-cyan-400 underline underline-offset-2">Offerwall Rates</a>
+                </span>
               </p>
             </div>
           </>
