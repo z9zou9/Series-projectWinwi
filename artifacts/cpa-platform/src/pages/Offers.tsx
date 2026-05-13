@@ -16,7 +16,7 @@ import { Lock } from "lucide-react";
 
 type NetworkAdminSettings = { isVisible: boolean; sortOrder: number };
 type NetworkLock = { requiredLevel: number };
-type OfferwallStatus = { adtowall: boolean; offery: boolean; pixylabs: boolean; adswedmedia: boolean; ovnix: boolean; zadfly: boolean; taskwall: boolean; upwall: boolean; playtime: boolean; clickwall: boolean; pubscale: boolean; _settings?: Record<string, NetworkAdminSettings>; _locks?: Record<string, NetworkLock> };
+type OfferwallStatus = { adtowall: boolean; offery: boolean; pixylabs: boolean; adswedmedia: boolean; ovnix: boolean; zadfly: boolean; taskwall: boolean; upwall: boolean; playtime: boolean; clickwall: boolean; pubscale: boolean; gemiad: boolean; _settings?: Record<string, NetworkAdminSettings>; _locks?: Record<string, NetworkLock> };
 
 function useOfferwallStatus() {
   const [status, setStatus] = useState<OfferwallStatus | null>(null);
@@ -24,7 +24,7 @@ function useOfferwallStatus() {
     fetch(`${API_BASE}/offerwall/status`, { credentials: "include" })
       .then(r => r.json())
       .then((d: OfferwallStatus) => setStatus(d))
-      .catch(() => setStatus({ adtowall: false, offery: false, pixylabs: false, adswedmedia: false, ovnix: false, zadfly: false, taskwall: false, upwall: false, playtime: false, clickwall: false, pubscale: false }));
+      .catch(() => setStatus({ adtowall: false, offery: false, pixylabs: false, adswedmedia: false, ovnix: false, zadfly: false, taskwall: false, upwall: false, playtime: false, clickwall: false, pubscale: false, gemiad: false }));
   }, []);
   return status;
 }
@@ -1191,6 +1191,32 @@ function buildPartners(): OfferwallPartner[] {
       setupUrl: "https://pubscale.com",
       envKey: "PUBSCALE_APP_ID",
       statusKey: "pubscale" as const,
+    },
+    {
+      id: "gemiad",
+      name: "GemiAd",
+      tagline: "Earn big with GemiAd offers",
+      accentColor: "#7c3aed",
+      glowColor: "rgba(124,58,237,0.30)",
+      badgeLabel: "New",
+      badgeBg: "linear-gradient(135deg, #5b21b6, #7c3aed)",
+      badgeText: "#fff",
+      offerCount: "300+",
+      avgPayout: "$3.50",
+      bgPattern: "linear-gradient(145deg, #120029 0%, #1e0040 50%, #120029 100%)",
+      logoNode: (
+        <div
+          className="w-full h-full flex items-center justify-center rounded-lg p-1"
+          style={{ background: "linear-gradient(145deg, #7c3aed, #5b21b6)", boxShadow: "inset 0 0 0 1px rgba(124,58,237,0.45), 0 4px 12px rgba(124,58,237,0.35)" }}
+        >
+          <span className="text-white font-black text-lg tracking-tight">GemiAd</span>
+        </div>
+      ),
+      embedUrl: undefined,
+      apiEndpoint: `${API_BASE}/offerwall/gemiad-url`,
+      setupUrl: "https://dashboard.gemiad.com",
+      envKey: "GEMIAD_PLACEMENT_ID",
+      statusKey: "gemiad" as const,
     },
   ];
 }

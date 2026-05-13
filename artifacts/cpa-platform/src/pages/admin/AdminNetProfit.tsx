@@ -19,6 +19,7 @@ const NETWORK_LABELS: Record<string, { name: string; color: string }> = {
   playtime:    { name: "Playtime",    color: "#a855f7" },
   clickwall:   { name: "Clickwall",   color: "#f97316" },
   pubscale:    { name: "PubScale",    color: "#14b8a6" },
+  gemiad:      { name: "GemiAd",     color: "#7c3aed" },
   flexwall:    { name: "FlexWall",    color: "#ec4899" },
   mmwall:      { name: "MMWall",      color: "#0ea5e9" },
   adtogame:    { name: "AdToGame",    color: "#10b981" },

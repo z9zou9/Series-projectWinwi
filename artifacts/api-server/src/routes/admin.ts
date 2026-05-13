@@ -1166,7 +1166,7 @@ const OFFERWALL_RATES_KEY = "offerwall_rates";
 const OFFERWALL_NETWORKS = [
   "adtowall", "offery", "pixylabs", "adswedmedia", "ovnix",
   "zadfly", "taskwall", "upwall", "playtime", "clickwall",
-  "pubscale",
+  "pubscale", "gemiad",
   // Planned but not yet integrated — rates are stored so they take effect
   // automatically when the postback handlers are added.
   "flexwall", "mmwall", "adtogame",

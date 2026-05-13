@@ -30,6 +30,7 @@ const NETWORK_COLORS: Record<string, string> = {
   offery:       "bg-pink-500/15 text-pink-400 border-pink-500/30",
   pixylabs:     "bg-indigo-500/15 text-indigo-400 border-indigo-500/30",
   adswedmedia:  "bg-teal-500/15 text-teal-400 border-teal-500/30",
+  gemiad:       "bg-violet-500/15 text-violet-400 border-violet-500/30",
 };
 
 function networkBadge(network: string) {

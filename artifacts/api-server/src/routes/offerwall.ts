@@ -213,6 +213,7 @@ router.get("/offerwall/status", async (_req: Request, res: Response) => {
     playtime: !!cfg("PLAYTIME_APP_ID"),
     clickwall: !!cfg("CLICKWALL_APP_ID"),
     pubscale: !!cfg("PUBSCALE_APP_ID") && !!cfg("PUBSCALE_SECRET_KEY"),
+    gemiad: !!cfg("GEMIAD_PLACEMENT_ID"),
     _settings: settings,
     // Premium walls are gated by user level. Frontend shows a lock overlay
     // when current level < requiredLevel.
@@ -662,7 +663,7 @@ router.get("/offerwall/urls", async (req: Request, res: Response) => {
   }
 
   const userId = encodeURIComponent(req.user.id);
-  const urls: Record<string, string | null> = { adtowall: null, offery: null, pixylabs: null, adswedmedia: null, ovnix: null, zadfly: null, taskwall: null, upwall: null, playtime: null, clickwall: null, pubscale: null };
+  const urls: Record<string, string | null> = { adtowall: null, offery: null, pixylabs: null, adswedmedia: null, ovnix: null, zadfly: null, taskwall: null, upwall: null, playtime: null, clickwall: null, pubscale: null, gemiad: null };
 
   // AdToWall URL is gated behind a minimum user level — never return it
   // for under-leveled users, even via this batch endpoint, otherwise the
@@ -725,6 +726,11 @@ router.get("/offerwall/urls", async (req: Request, res: Response) => {
   const pubscaleAppId = cfg("PUBSCALE_APP_ID");
   if (pubscaleAppId) {
     urls.pubscale = `https://wow.pubscale.com?app_id=${encodeURIComponent(pubscaleAppId)}&user_id=${userId}`;
+  }
+
+  const gemiadPlacementId = cfg("GEMIAD_PLACEMENT_ID");
+  if (gemiadPlacementId) {
+    urls.gemiad = `https://gemiwall.com/${encodeURIComponent(gemiadPlacementId)}/${userId}`;
   }
 
   res.setHeader("Cache-Control", "no-store");
@@ -1843,6 +1849,136 @@ router.get("/postback/pubscale", async (req: Request, res: Response) => {
     res.type("text/plain").send("OK");
   } catch (err) {
     logger.error({ err, userId, token }, "PubScale postback failed");
+    res.status(500).type("text/plain").send("ERROR");
+  }
+});
+
+// ── GemiAd Postback ──────────────────────────────────────────────────────────
+// GemiAd sends GET to:
+//   /api/postback/gemiad?userId={USER_ID}&offerId={OFFER_ID}&offerName={OFFER_NAME}
+//     &eventId={EVENT_ID}&eventName={EVENT_NAME}&payout={PAYOUT}&reward={REWARD}
+//     &txid={TXID}&status={STATUS}&ip={IPADDR}&sub1={SUB1}&sub2={SUB2}&hash={HASH}
+// `payout` is USD (negative for reversals). `status` is "completed" or "rejected".
+// Security: IP check for 64.226.92.208 + optional SHA-256 hash via GEMIAD_SECRET_KEY.
+// Deduplication: clickId "gemiad:<txid>:<eventId>" to handle multi-event offers.
+router.get("/postback/gemiad", async (req: Request, res: Response) => {
+  if (isPartnerIpBlocked(req, "GEMIAD_ALLOWED_IPS")) {
+    logger.warn({ ip: req.ip }, "GemiAd postback rejected: IP not in configured allowlist");
+    res.status(401).type("text/plain").send("UNAUTHORIZED");
+    return;
+  }
+
+  const q = req.query as Record<string, string | undefined>;
+  const userId    = q.userId;
+  const txid      = q.txid;
+  const payoutRaw = q.payout;
+  const status    = q.status ?? "completed";
+  const offerName = q.offerName ?? "GemiAd offer";
+  const eventId   = q.eventId;
+  const hash      = q.hash;
+
+  if (!userId || !txid || payoutRaw == null) {
+    logger.warn({ q }, "GemiAd postback missing required params");
+    res.status(400).type("text/plain").send("BAD_REQUEST");
+    return;
+  }
+  if (userId.length > 255 || txid.length > 120) {
+    res.status(400).type("text/plain").send("BAD_REQUEST");
+    return;
+  }
+
+  // Hash verification — only enforced when GEMIAD_SECRET_KEY is configured.
+  const secretKey = cfg("GEMIAD_SECRET_KEY");
+  if (secretKey && hash) {
+    const expected = createHash("sha256").update(txid + secretKey).digest("hex");
+    try {
+      if (!timingSafeEqual(Buffer.from(hash.toLowerCase()), Buffer.from(expected))) {
+        logger.warn({ userId, txid }, "GemiAd postback rejected: invalid hash");
+        res.status(401).type("text/plain").send("BAD_SIG");
+        return;
+      }
+    } catch {
+      logger.warn({ userId, txid }, "GemiAd postback rejected: hash length mismatch");
+      res.status(401).type("text/plain").send("BAD_SIG");
+      return;
+    }
+  }
+
+  const payoutUsd = Number(payoutRaw);
+  if (!isFinite(payoutUsd)) {
+    logger.warn({ payoutRaw }, "GemiAd postback invalid payout");
+    res.status(400).type("text/plain").send("BAD_PAYOUT");
+    return;
+  }
+
+  const isReversal = status === "rejected" || payoutUsd < 0;
+  const absPayoutUsd = Math.abs(payoutUsd);
+  const netUsd = isReversal ? applyOfferwallRate("gemiad", absPayoutUsd) : applyOfferwallRate("gemiad", payoutUsd);
+  const clickId = `gemiad:${txid}${eventId ? `:${eventId}` : ""}`;
+
+  try {
+    const [user] = await db.select({ id: usersTable.id })
+      .from(usersTable).where(eq(usersTable.id, userId));
+    if (!user) {
+      logger.warn({ userId, txid }, "GemiAd postback for unknown user");
+      res.status(404).type("text/plain").send("USER_NOT_FOUND");
+      return;
+    }
+
+    if (isReversal) {
+      // Reversal: deduct from balance (floor at 0), do not touch totalEarned.
+      const deductId = `gemiad:rev:${txid}${eventId ? `:${eventId}` : ""}`;
+      const result = await db.transaction(async (tx) => {
+        const inserted = await tx.insert(conversionsTable).values({
+          clickId: deductId,
+          userId,
+          amount: String(-netUsd),
+          status: "reversed",
+          postbackData: { ...q, source: "gemiad", offer_name: offerName, reversal: true },
+        }).onConflictDoNothing({ target: conversionsTable.clickId }).returning({ id: conversionsTable.id });
+        if (inserted.length === 0) return "dup";
+        if (netUsd > 0) {
+          await tx.update(userProfilesTable).set({
+            balance: sql`GREATEST(${userProfilesTable.balance} - ${netUsd}, 0)`,
+          }).where(eq(userProfilesTable.userId, userId));
+        }
+        return "ok";
+      });
+      logger.info({ userId, txid, netUsd, result }, result === "dup" ? "GemiAd reversal duplicate" : "GemiAd reversal processed");
+      res.type("text/plain").send("OK");
+      return;
+    }
+
+    // Normal conversion
+    const credited = await db.transaction(async (tx) => {
+      const inserted = await tx.insert(conversionsTable).values({
+        clickId,
+        userId,
+        amount: String(netUsd),
+        status: "completed",
+        postbackData: { ...q, source: "gemiad", offer_name: offerName },
+      }).onConflictDoNothing({ target: conversionsTable.clickId }).returning({ id: conversionsTable.id });
+
+      if (inserted.length === 0) return false;
+
+      if (netUsd > 0) {
+        await tx.insert(userProfilesTable)
+          .values({ userId, balance: "0", totalEarned: "0" })
+          .onConflictDoNothing();
+        await tx.update(userProfilesTable).set({
+          balance: sql`${userProfilesTable.balance} + ${netUsd}`,
+          totalEarned: sql`${userProfilesTable.totalEarned} + ${netUsd}`,
+        }).where(eq(userProfilesTable.userId, userId));
+      }
+      return true;
+    });
+
+    logger.info({ userId, txid, payoutUsd, netUsd, offerName, eventId, credited },
+      credited ? "GemiAd conversion credited" : "GemiAd postback duplicate");
+    if (credited && netUsd > 0) void notifyEarned(userId, netUsd, offerName);
+    res.type("text/plain").send("OK");
+  } catch (err) {
+    logger.error({ err, userId, txid }, "GemiAd postback failed");
     res.status(500).type("text/plain").send("ERROR");
   }
 });

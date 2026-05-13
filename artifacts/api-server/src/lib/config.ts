@@ -29,6 +29,9 @@ const SETTING_KEYS = [
   "PIXYLABS_ALLOWED_IPS",
   "OVNIX_ALLOWED_IPS",
   "CLICKWALL_ALLOWED_IPS",
+  "GEMIAD_PLACEMENT_ID",
+  "GEMIAD_SECRET_KEY",
+  "GEMIAD_ALLOWED_IPS",
 ] as const;
 
 export type CfgKey = (typeof SETTING_KEYS)[number];
