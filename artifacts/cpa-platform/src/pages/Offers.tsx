@@ -1206,10 +1206,10 @@ function buildPartners(): OfferwallPartner[] {
       bgPattern: "linear-gradient(145deg, #120029 0%, #1e0040 50%, #120029 100%)",
       logoNode: (
         <div
-          className="w-full h-full flex items-center justify-center rounded-lg p-1"
-          style={{ background: "linear-gradient(145deg, #7c3aed, #5b21b6)", boxShadow: "inset 0 0 0 1px rgba(124,58,237,0.45), 0 4px 12px rgba(124,58,237,0.35)" }}
+          className="w-full h-full flex items-center justify-center rounded-lg p-2"
+          style={{ background: "#fff", boxShadow: "inset 0 0 0 1px rgba(124,58,237,0.30), 0 4px 12px rgba(124,58,237,0.25)" }}
         >
-          <span className="text-white font-black text-lg tracking-tight">GemiAd</span>
+          <img src={`${BASE}gemiad-logo.png`} alt="GemiAd" className="w-full h-full object-contain" />
         </div>
       ),
       embedUrl: undefined,
