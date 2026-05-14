@@ -1314,6 +1314,77 @@ router.put("/admin/offerwall-deductions", async (req: Request, res: Response) =>
   res.json({ deductions: current });
 });
 
+// ── Offerwall Revenue Adjustments ─────────────────────────────────────────────
+// Shape: { [network]: number } where number is a USD amount added on top of
+// the postback-derived gross revenue. Used to account for conversions that
+// arrived before postbacks were working (e.g. blocked by IP allowlist).
+// Does NOT credit user balances — purely a reporting/accounting correction.
+
+const OFFERWALL_ADJ_KEY = "offerwall_revenue_adjustments";
+
+type AdjMap = Record<string, number>;
+
+async function readRevenueAdjustments(): Promise<AdjMap> {
+  const [row] = await db
+    .select()
+    .from(platformSettingsTable)
+    .where(eq(platformSettingsTable.key, OFFERWALL_ADJ_KEY));
+  const stored = (row?.value && typeof row.value === "object" && !Array.isArray(row.value))
+    ? (row.value as Record<string, unknown>)
+    : {};
+  const result: AdjMap = {};
+  for (const net of OFFERWALL_NETWORKS) {
+    const v = Number(stored[net]);
+    result[net] = isFinite(v) && v >= 0 ? Math.round(v * 10000) / 10000 : 0;
+  }
+  return result;
+}
+
+router.get("/admin/offerwall-revenue-adjustments", async (req: Request, res: Response) => {
+  if (!(await requireAdmin(req, res))) return;
+  const adjustments = await readRevenueAdjustments();
+  res.json({ adjustments, networks: OFFERWALL_NETWORKS });
+});
+
+router.put("/admin/offerwall-revenue-adjustments", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const body = req.body as { adjustments?: unknown };
+  if (!body.adjustments || typeof body.adjustments !== "object" || Array.isArray(body.adjustments)) {
+    res.status(400).json({ error: "adjustments must be an object keyed by network" });
+    return;
+  }
+  const incoming = body.adjustments as Record<string, unknown>;
+  const current = await readRevenueAdjustments();
+  for (const [net, val] of Object.entries(incoming)) {
+    if (!(OFFERWALL_NETWORKS as readonly string[]).includes(net)) {
+      res.status(400).json({ error: `Unknown network: ${net}` });
+      return;
+    }
+    const v = Number(val);
+    if (!isFinite(v) || v < 0) {
+      res.status(400).json({ error: `${net}: adjustment must be a non-negative number` });
+      return;
+    }
+    current[net] = Math.round(v * 10000) / 10000;
+  }
+  await db
+    .insert(platformSettingsTable)
+    .values({ key: OFFERWALL_ADJ_KEY, value: current })
+    .onConflictDoUpdate({
+      target: platformSettingsTable.key,
+      set: { value: current },
+    });
+  await db.insert(adminLogsTable).values({
+    adminId: admin.id,
+    action: "update_offerwall_revenue_adjustments",
+    targetType: "platform_settings",
+    details: { updated: Object.keys(incoming), adjustments: current },
+  });
+  logger.info({ updated: Object.keys(incoming), adminId: admin.id }, "Offerwall revenue adjustments updated");
+  res.json({ adjustments: current });
+});
+
 // ── Net Profit Analytics ──────────────────────────────────────────────────────
 // Calculates gross revenue, user payouts, and platform profit per network
 // using current configured rates to back-calculate from stored net amounts.
@@ -1350,7 +1421,7 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
     from = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), 1));
   }
 
-  // Load current rates + deductions from DB (authoritative source)
+  // Load current rates, deductions, and manual adjustments from DB
   const [ratesRow] = await db.select().from(platformSettingsTable).where(eq(platformSettingsTable.key, "offerwall_rates"));
   const rates: Record<string, number> = {};
   if (ratesRow?.value && typeof ratesRow.value === "object" && !Array.isArray(ratesRow.value)) {
@@ -1360,6 +1431,7 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
     }
   }
   const deductions = await readOfferwallDeductions();
+  const adjustments = await readRevenueAdjustments();
 
   // Query conversions grouped by network source
   const convRows = await db
@@ -1393,8 +1465,10 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
       const netEarned = parseFloat(String(row.totalAmount));
       const rate = rates[network] ?? 100;
       // grossRevenue = netEarned / (rate/100)  →  what the network paid us
-      // profit = grossRevenue - netEarned       →  our raw margin
-      const gross = rate > 0 ? (netEarned * 100) / rate : netEarned;
+      const postbackGross = rate > 0 ? (netEarned * 100) / rate : netEarned;
+      // manualAdj = admin-entered USD to account for unrecorded conversions
+      const manualAdj = adjustments[network] ?? 0;
+      const gross = postbackGross + manualAdj;
       const profit = gross - netEarned;
       const margin = gross > 0 ? (profit / gross) * 100 : 0;
       // deduction = network platform fee (% of gross they charge us)
@@ -1407,6 +1481,8 @@ router.get("/admin/net-profit", async (req: Request, res: Response) => {
         conversions: Number(row.convCount),
         netEarned: parseFloat(netEarned.toFixed(4)),
         grossRevenue: parseFloat(gross.toFixed(4)),
+        postbackGross: parseFloat(postbackGross.toFixed(4)),
+        manualAdj: parseFloat(manualAdj.toFixed(4)),
         profit: parseFloat(profit.toFixed(4)),
         margin: parseFloat(margin.toFixed(2)),
         deductionPct,

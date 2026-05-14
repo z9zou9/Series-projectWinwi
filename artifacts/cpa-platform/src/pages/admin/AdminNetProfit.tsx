@@ -2,7 +2,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { useState, useEffect, useCallback } from "react";
 import {
   TrendingUp, DollarSign, BarChart3, Calendar, RefreshCw,
-  ArrowLeftRight, AlertCircle, Info, Scissors,
+  ArrowLeftRight, AlertCircle, Info, Scissors, PenLine, Check, X,
 } from "lucide-react";
 
 const API_BASE = `${import.meta.env.BASE_URL}api`.replace(/\/+/g, "/").replace(/^\//, "/");
@@ -45,6 +45,8 @@ type NetworkRow = {
   conversions: number;
   netEarned: number;
   grossRevenue: number;
+  postbackGross: number;
+  manualAdj: number;
   profit: number;
   margin: number;
   deductionPct: number;
@@ -78,6 +80,14 @@ export default function AdminNetProfit() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Adjustments state
+  const [adjMode, setAdjMode] = useState(false);
+  const [savedAdj, setSavedAdj] = useState<Record<string, number>>({});
+  const [draftAdj, setDraftAdj] = useState<Record<string, string>>({});
+  const [adjSaving, setAdjSaving] = useState(false);
+  const [adjError, setAdjError] = useState<string | null>(null);
+  const [adjToast, setAdjToast] = useState(false);
+
   const fetchProfit = useCallback(async (p = period, cf = customFrom, ct = customTo) => {
     setLoading(true);
     setError(null);
@@ -97,6 +107,14 @@ export default function AdminNetProfit() {
     }
   }, [period, customFrom, customTo]);
 
+  // Load current adjustments from backend on mount
+  useEffect(() => {
+    fetch(`${API_BASE}/admin/offerwall-revenue-adjustments`, { credentials: "include" })
+      .then(r => r.json() as Promise<{ adjustments: Record<string, number> }>)
+      .then(data => { setSavedAdj(data.adjustments ?? {}); })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => { fetchProfit("month"); }, []);
 
   function handlePeriod(p: PeriodKey) {
@@ -104,7 +122,54 @@ export default function AdminNetProfit() {
     if (p !== "custom") fetchProfit(p);
   }
 
+  function enterAdjMode() {
+    // Pre-fill draft from saved values
+    const draft: Record<string, string> = {};
+    for (const net of Object.keys(NETWORK_LABELS)) {
+      draft[net] = (savedAdj[net] ?? 0) > 0 ? String(savedAdj[net]) : "";
+    }
+    setDraftAdj(draft);
+    setAdjError(null);
+    setAdjMode(true);
+  }
+
+  function cancelAdjMode() {
+    setAdjMode(false);
+    setAdjError(null);
+  }
+
+  async function saveAdj() {
+    setAdjSaving(true);
+    setAdjError(null);
+    try {
+      const payload: Record<string, number> = {};
+      for (const [net, raw] of Object.entries(draftAdj)) {
+        const v = raw === "" ? 0 : Number(raw);
+        if (!isFinite(v) || v < 0) throw new Error(`Invalid value for ${NETWORK_LABELS[net]?.name ?? net}`);
+        payload[net] = v;
+      }
+      const res = await fetch(`${API_BASE}/admin/offerwall-revenue-adjustments`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adjustments: payload }),
+      });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) ?? "Failed to save");
+      const data = await res.json() as { adjustments: Record<string, number> };
+      setSavedAdj(data.adjustments);
+      setAdjMode(false);
+      setAdjToast(true);
+      setTimeout(() => setAdjToast(false), 2500);
+      fetchProfit(period, customFrom, customTo);
+    } catch (err) {
+      setAdjError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setAdjSaving(false);
+    }
+  }
+
   const totals = profitData?.totals;
+  const totalManualAdj = profitData?.networks.reduce((s, n) => s + (n.manualAdj ?? 0), 0) ?? 0;
 
   return (
     <AppLayout requireAdmin>
@@ -118,10 +183,20 @@ export default function AdminNetProfit() {
           >
             <TrendingUp size={20} />
           </div>
-          <div>
+          <div className="flex-1 min-w-0">
             <h1 className="text-2xl font-bold text-white">Net Profit</h1>
             <p className="text-sm text-white/50">Gross revenue, network deductions, user payouts and real net profit per network</p>
           </div>
+          {/* Adjustment toggle */}
+          {!adjMode && (
+            <button
+              onClick={enterAdjMode}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-amber-300 border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 transition-colors shrink-0"
+            >
+              <PenLine size={13} />
+              Adjust Revenue
+            </button>
+          )}
         </div>
 
         {/* Info */}
@@ -131,12 +206,111 @@ export default function AdminNetProfit() {
         >
           <Info size={15} className="text-emerald-400 mt-0.5 shrink-0" />
           <p className="text-xs text-white/65 leading-relaxed">
-            <span className="text-white/90 font-semibold">Gross Revenue</span> is back-calculated from user earnings ÷ share rate.{" "}
-            <span className="text-white/90 font-semibold">Network Deduction</span> is the platform fee the network charges (% of gross) — set it per network in{" "}
+            <span className="text-white/90 font-semibold">Gross Revenue</span> = postback-recorded earnings + any manual adjustment.
+            <span className="text-white/90 font-semibold"> Network Deduction</span> = platform fee the network charges (% of gross) — set in{" "}
             <a href="/admin/offerwall-rates" className="text-emerald-400 underline underline-offset-2">Offerwall Rates</a>.{" "}
             <span className="text-white/90 font-semibold">Real Net Profit</span> = Gross − User Payouts − Network Fees.
           </p>
         </div>
+
+        {/* ── Adjustment panel ── */}
+        {adjMode && (
+          <div
+            className="rounded-2xl overflow-hidden"
+            style={{ border: "1px solid rgba(245,158,11,0.35)", background: "rgba(245,158,11,0.05)" }}
+          >
+            <div className="px-5 py-4 border-b border-amber-500/20 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <PenLine size={15} className="text-amber-400" />
+                <span className="text-sm font-semibold text-white">Manual Revenue Adjustments</span>
+              </div>
+              <p className="text-xs text-white/50 hidden sm:block">
+                Enter the actual gross from each network's dashboard to add unrecorded revenue
+              </p>
+            </div>
+            <div className="p-5 grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {Object.keys(NETWORK_LABELS).map(net => {
+                const meta = NETWORK_LABELS[net]!;
+                const current = savedAdj[net] ?? 0;
+                const draft = draftAdj[net] ?? "";
+                const draftNum = draft === "" ? 0 : Number(draft);
+                const changed = isFinite(draftNum) && draftNum !== current;
+                return (
+                  <div
+                    key={net}
+                    className="p-3 rounded-xl"
+                    style={{
+                      background: changed ? "rgba(245,158,11,0.08)" : "rgba(255,255,255,0.03)",
+                      border: `1px solid ${changed ? "rgba(245,158,11,0.35)" : "rgba(255,255,255,0.07)"}`,
+                    }}
+                  >
+                    <div className="flex items-center gap-2 mb-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ background: meta.color, boxShadow: `0 0 6px ${meta.color}80` }}
+                      />
+                      <span className="text-xs font-bold text-white truncate">{meta.name}</span>
+                      {current > 0 && (
+                        <span className="text-[10px] text-amber-400/80 font-mono ml-auto shrink-0">
+                          +{fmtUsd(current)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="text-white/40 text-sm font-mono">$</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        placeholder="0.00"
+                        value={draft}
+                        onChange={e => setDraftAdj(prev => ({ ...prev, [net]: e.target.value }))}
+                        className="flex-1 w-0 min-w-0 px-2 py-1 rounded-md text-sm font-mono bg-black/40 border border-white/10 text-white focus:border-amber-400/60 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {adjError && (
+              <div className="mx-5 mb-3 flex items-center gap-2 text-red-400 text-xs p-2.5 rounded-lg bg-red-500/10 border border-red-500/20">
+                <AlertCircle size={12} /> {adjError}
+              </div>
+            )}
+
+            <div className="px-5 pb-5 flex items-center justify-end gap-3">
+              <p className="text-xs text-white/40 flex-1 hidden sm:block">
+                Leave blank or 0 for no adjustment. Values are saved permanently until changed.
+              </p>
+              <button
+                onClick={cancelAdjMode}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white/60 hover:text-white border border-white/10 hover:bg-white/5 transition-colors"
+              >
+                <X size={13} /> Cancel
+              </button>
+              <button
+                onClick={saveAdj}
+                disabled={adjSaving}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white transition-all"
+                style={{
+                  background: "linear-gradient(135deg, #f59e0b, #d97706)",
+                  boxShadow: "0 4px 16px rgba(245,158,11,0.35)",
+                  opacity: adjSaving ? 0.6 : 1,
+                }}
+              >
+                <Check size={13} />
+                {adjSaving ? "Saving…" : "Save adjustments"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {adjToast && (
+          <div className="flex items-center gap-2 text-amber-400 text-xs font-bold p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
+            <Check size={13} /> Revenue adjustments saved — table refreshed
+          </div>
+        )}
 
         {/* Period selector */}
         <div className="flex flex-wrap items-center gap-2">
@@ -212,7 +386,12 @@ export default function AdminNetProfit() {
                   <span className="text-[10px] font-semibold uppercase tracking-wide">Gross Revenue</span>
                 </div>
                 <div className="text-xl font-bold text-white tabular-nums">{fmtUsd(totals.grossRevenue)}</div>
-                <div className="text-xs text-gray-500 mt-1">{totals.conversions.toLocaleString()} conversions</div>
+                <div className="text-xs text-gray-500 mt-1">
+                  {totals.conversions.toLocaleString()} conversions
+                  {totalManualAdj > 0 && (
+                    <span className="text-amber-400/80"> · +{fmtUsd(totalManualAdj)} adj.</span>
+                  )}
+                </div>
               </div>
 
               {/* User Payouts */}
@@ -239,7 +418,7 @@ export default function AdminNetProfit() {
                 </div>
               </div>
 
-              {/* Raw Margin */}
+              {/* Gross Margin */}
               <div className="p-4 rounded-2xl" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.09)" }}>
                 <div className="flex items-center gap-2 mb-2.5" style={{ color: "#94a3b8" }}>
                   <TrendingUp size={15} />
@@ -335,9 +514,16 @@ export default function AdminNetProfit() {
                             <td className="px-4 py-3.5 text-right text-sm text-gray-300 tabular-nums">
                               {row.conversions.toLocaleString()}
                             </td>
-                            {/* Gross Revenue */}
-                            <td className="px-4 py-3.5 text-right font-mono text-cyan-400 tabular-nums text-sm">
-                              {fmtUsd(row.grossRevenue)}
+                            {/* Gross Revenue — shows +adj badge if there's a manual adjustment */}
+                            <td className="px-4 py-3.5 text-right tabular-nums text-sm">
+                              <div className="flex flex-col items-end gap-0.5">
+                                <span className="font-mono text-cyan-400">{fmtUsd(row.grossRevenue)}</span>
+                                {(row.manualAdj ?? 0) > 0 && (
+                                  <span className="text-[10px] font-mono text-amber-400/80">
+                                    +{fmtUsd(row.manualAdj)} adj.
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             {/* User Earned */}
                             <td className="px-4 py-3.5 text-right font-mono text-gray-400 tabular-nums text-sm">
@@ -374,8 +560,13 @@ export default function AdminNetProfit() {
                         <td className="px-4 py-3.5 text-right text-sm font-bold text-white tabular-nums">
                           {totals.conversions.toLocaleString()}
                         </td>
-                        <td className="px-4 py-3.5 text-right font-mono font-bold text-cyan-400 tabular-nums text-sm">
-                          {fmtUsd(totals.grossRevenue)}
+                        <td className="px-4 py-3.5 text-right tabular-nums text-sm">
+                          <div className="flex flex-col items-end gap-0.5">
+                            <span className="font-mono font-bold text-cyan-400">{fmtUsd(totals.grossRevenue)}</span>
+                            {totalManualAdj > 0 && (
+                              <span className="text-[10px] font-mono text-amber-400/80">+{fmtUsd(totalManualAdj)} adj.</span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3.5 text-right font-mono font-bold text-gray-300 tabular-nums text-sm">
                           {fmtUsd(totals.netEarned)}
@@ -407,8 +598,10 @@ export default function AdminNetProfit() {
               <p className="text-gray-400 leading-relaxed">
                 <span className="text-white font-semibold">Real Net Profit</span>
                 {" "}= Gross Revenue − User Payouts − Network Fees ·{" "}
-                <span className="text-white font-semibold">Net Cash Flow</span>
-                {" "}= Real Profit − approved withdrawals ({fmtUsd(profitData.withdrawalsApproved)} this period) ·{" "}
+                <span className="text-amber-400/80 font-semibold">Manual adj.</span>
+                {" "}= unrecorded revenue entered via the{" "}
+                <button onClick={enterAdjMode} className="text-amber-400 underline underline-offset-2">Adjust Revenue</button>
+                {" "}button ·{" "}
                 <span className="text-white/50">Gross is back-calculated from current rates · Set network fees in{" "}
                   <a href="/admin/offerwall-rates" className="text-cyan-400 underline underline-offset-2">Offerwall Rates</a>
                 </span>
