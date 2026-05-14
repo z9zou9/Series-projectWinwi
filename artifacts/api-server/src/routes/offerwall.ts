@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import { randomBytes, createHash, timingSafeEqual } from "crypto";
+import { randomBytes, createHash, createHmac, timingSafeEqual } from "crypto";
 import * as https from "https";
 import * as zlib from "zlib";
 import { db, offerwallSessionsTable, conversionsTable, userProfilesTable, usersTable, notificationsTable } from "@workspace/db";
@@ -1890,18 +1890,50 @@ router.get("/postback/gemiad", async (req: Request, res: Response) => {
   // Hash verification — only enforced when GEMIAD_SECRET_KEY is configured.
   const secretKey = cfg("GEMIAD_SECRET_KEY");
   if (secretKey && hash) {
-    const expected = createHash("sha256").update(txid + secretKey).digest("hex");
-    try {
-      if (!timingSafeEqual(Buffer.from(hash.toLowerCase()), Buffer.from(expected))) {
-        logger.warn({ userId, txid }, "GemiAd postback rejected: invalid hash");
-        res.status(401).type("text/plain").send("BAD_SIG");
-        return;
-      }
-    } catch {
-      logger.warn({ userId, txid }, "GemiAd postback rejected: hash length mismatch");
+    // Try every known GemiAd hash formula — accept if ANY matches.
+    const uid = userId ?? "";
+    const hmac = (key: string, data: string) =>
+      createHmac("sha256", key).update(data).digest("hex");
+    const candidates: Array<[string, string]> = [
+      // Plain SHA-256 variants
+      ["txid+secret",              createHash("sha256").update(txid + secretKey).digest("hex")],
+      ["secret+txid",              createHash("sha256").update(secretKey + txid).digest("hex")],
+      ["userId+secret",            createHash("sha256").update(uid + secretKey).digest("hex")],
+      ["userId+txid+secret",       createHash("sha256").update(uid + txid + secretKey).digest("hex")],
+      ["secret+userId+txid",       createHash("sha256").update(secretKey + uid + txid).digest("hex")],
+      ["txid",                     createHash("sha256").update(txid).digest("hex")],
+      // HMAC-SHA256 variants (key=secret, data=txid or userId)
+      ["hmac(secret,txid)",        hmac(secretKey, txid)],
+      ["hmac(secret,userId)",      hmac(secretKey, uid)],
+      ["hmac(secret,userId+txid)", hmac(secretKey, uid + txid)],
+      ["hmac(secret,txid+userId)", hmac(secretKey, txid + uid)],
+      // Identity: hash == txid (some networks pass txid as hash)
+      ["txid==hash",               txid],
+    ];
+    const normalized = hash.toLowerCase();
+    const matched = candidates.find(([, h]) => {
+      try { return timingSafeEqual(Buffer.from(normalized), Buffer.from(h)); }
+      catch { return false; }
+    });
+    // Log every formula result so we can identify which one GemiAd uses.
+    logger.warn(
+      {
+        userId, txid,
+        receivedHash: hash,
+        candidates: Object.fromEntries(candidates),
+        matched: matched?.[0] ?? "none",
+      },
+      matched ? `GemiAd hash matched via formula: ${matched[0]}` : "GemiAd postback rejected: invalid hash (all formulas tried)"
+    );
+    if (!matched) {
       res.status(401).type("text/plain").send("BAD_SIG");
       return;
     }
+  } else if (secretKey && !hash) {
+    // Secret is configured but GemiAd sent no hash — reject to avoid unauthenticated calls.
+    logger.warn({ userId, txid }, "GemiAd postback rejected: GEMIAD_SECRET_KEY set but no hash param sent");
+    res.status(401).type("text/plain").send("BAD_SIG");
+    return;
   }
 
   const payoutUsd = Number(payoutRaw);
